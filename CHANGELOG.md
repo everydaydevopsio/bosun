@@ -13,6 +13,24 @@ the previous tag. Do not hand-edit released sections.
   publishing, and signed and notarized macOS CLI archives distributed through
   the `everydaydevopsio/homebrew-bosun` tap.
 
+## [0.4.2] - 2026-11-28
+
+### Highlights
+- Improved Claude review reliability by recovering when Git commands are denied.
+
+### Fixes
+- Added recovery handling for denied Git commands during Claude reviews. (#123, fixes #122)
+
+### Changes
+- **Dependency updates:**
+  - Updated `golang.org/x/sys` from 0.49.0 to 0.50.0. (#108)
+  - Updated `github.com/spf13/pflag` from 1.0.10 to 1.1.0. (#109)
+  - Updated three Kubernetes-related dependencies. (#84)
+  - Updated `google.golang.org/grpc`. (#85)
+- **Documentation:** Cleaned up the TODO list by marking items as completed or tracked elsewhere and removing resolved entries. (#115)
+
+**Full changelog:** [v0.4.1…v0.4.2](../../compare/v0.4.1...v0.4.2)
+
 ## [0.4.1] - 2026-11-12
 
 ### Highlights
