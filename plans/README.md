@@ -21,5 +21,6 @@ Active and in-flight implementation plans. Each plan graduates to an ADR under `
 | [plan-review-effort.md](plan-review-effort.md) | Merged in #107 |
 | [plan-effort-escalation.md](plan-effort-escalation.md) | Merged in #111 |
 | [plan-instruction-reviews.md](plan-instruction-reviews.md) | Implemented; PR pending |
+| [plan-claude-git-denial-recovery.md](plan-claude-git-denial-recovery.md) | Implemented locally; live verification pending |
 
 Graduated plans live in [`adr/`](../adr/README.md).

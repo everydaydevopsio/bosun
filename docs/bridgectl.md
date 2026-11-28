@@ -109,7 +109,12 @@ The packaged provider names remain separate from these Bosun-owned definitions.
 `claude-bosun` runs the packaged Claude executable with `--print`, stream JSON
 output, and session persistence disabled. An adapter forwards the final review;
 on incomplete runs it adds a bounded summary of denied tool calls (command
-shape, not raw arguments or events). On provider failures it classifies a
+shape, not raw arguments or events). If a compound or `git -C` command is
+denied and the review is incomplete, the adapter starts one fresh attempt with
+instructions to use single Git commands from the checkout root. Usage includes
+both attempts; read coverage describes the final attempt. If that attempt also
+cannot review, the Job fails with an incomplete status. The Git allowlist is in
+`scripts/claude-review-adapter.js`. On provider failures it classifies a
 bounded stderr tail without printing its contents. The prompt is a quoted
 argument and stdin is closed.
 The wrapper adds the exact mounted checkout to Git's per-pod safe-directory

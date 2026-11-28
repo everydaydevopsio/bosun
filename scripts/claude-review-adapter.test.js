@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createCollector, denialSummary, stderrKind } = require('./claude-review-adapter');
+const { createCollector, denialSummary, stderrKind, runReview, combinedUsage } = require('./claude-review-adapter');
 
 test('keeps final review and reports denied Git command without arguments', () => {
   const collector = createCollector();
@@ -41,6 +41,88 @@ test('masks paths and notes command forms that cannot match a narrow Git rule', 
   } }]);
   assert.match(summary, /git -C <dir> rev-parse HEAD <arg> <arg> <arg> \[compound or redirected\]/);
   assert.doesNotMatch(summary, /review.secret|private\/token/);
+});
+
+test('#122: diagnoses compound and -C denials separately without exposing paths', () => {
+  const summary = denialSummary([
+    { tool_name: 'Bash', tool_input: { command: 'git merge-base HEAD main && git log /private/branch' } },
+    { tool_name: 'Bash', tool_input: { command: 'git -C /private/repo log --oneline HEAD' } },
+  ]);
+  assert.match(summary, /compound command.*git -C prefix does not match the Git allowlist/s);
+  assert.match(summary, /scripts\/claude-review-adapter\.js/);
+  assert.doesNotMatch(summary, /\/private\//);
+});
+
+function attempt(command, result = 'BOSUN-REVIEW: incomplete') {
+  const collector = createCollector();
+  collector.accept(JSON.stringify({ type: 'result', result, permission_denials: command ? [
+    { tool_name: 'Bash', tool_input: { command } },
+  ] : [] }));
+  return { collector, code: 0, stderr: '', startFailed: false };
+}
+
+test('#122: a denied compound Git call gets one fresh review attempt', async () => {
+  const calls = [];
+  const results = [attempt('git merge-base HEAD main && git log HEAD'), attempt(null, 'Reviewed HEAD\nBOSUN-REVIEW: complete')];
+  const review = await runReview(['original prompt'], async prompts => {
+    calls.push(prompts);
+    return results.shift();
+  });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0], ['original prompt']);
+  assert.match(calls[1][0], /one Git command per Bash call/);
+  assert.match(calls[1][0], /original prompt/);
+  assert.equal(review.collector.output(), 'Reviewed HEAD\nBOSUN-REVIEW: complete');
+});
+
+test('#122: a denied git -C call retries once, while other denials do not', async () => {
+  for (const command of ['git -C /private/repo log HEAD', 'git merge-base HEAD main; git log HEAD']) {
+    let calls = 0;
+    const review = await runReview(['prompt'], async () => { calls++; return attempt(command); });
+    assert.equal(calls, 2);
+    assert.match(review.collector.output(), /BOSUN-REVIEW: incomplete/);
+  }
+  let calls = 0;
+  await runReview(['prompt'], async () => { calls++; return attempt('cat /private/token'); });
+  assert.equal(calls, 1);
+  calls = 0;
+  await runReview(['prompt'], async () => {
+    calls++;
+    return attempt('git -C /private/repo log HEAD', 'Reviewed HEAD\nBOSUN-REVIEW: complete');
+  });
+  assert.equal(calls, 1);
+});
+
+test('#122: usage from the denied attempt is included in retry usage', () => {
+  const first = { source: 'claude', status: 'available', model: 'claude-sonnet', input_tokens: 10,
+    cached_input_tokens: 2, cache_write_input_tokens: 1, output_tokens: 3, total_tokens: 13,
+    turns: 1, provider_reported_cost_usd: 0.01 };
+  const second = { ...first, input_tokens: 20, output_tokens: 5, total_tokens: 25,
+    turns: 2, provider_reported_cost_usd: 0.02 };
+  const sum = combinedUsage([first, second]);
+  assert.equal(sum.input_tokens, 30);
+  assert.equal(sum.total_tokens, 38);
+  assert.equal(sum.turns, 3);
+  assert.equal(sum.provider_reported_cost_usd, 0.03);
+  assert.equal(combinedUsage([{ ...first, provider_reported_cost_usd: null }, second]).provider_reported_cost_usd, null);
+  assert.equal(combinedUsage([{ ...first, input_tokens: Number.MAX_SAFE_INTEGER }, second]).input_tokens, null);
+  const model = { model: 'claude-sonnet', input_tokens: 10, output_tokens: 3,
+    cost_basis: 'list', provider_reported_cost_usd: 0.01 };
+  const mixed = combinedUsage([
+    { ...first, model_usage: [model] },
+    { ...second, model_usage: [{ ...model, cost_basis: 'managed' }] },
+  ]);
+  assert.equal(mixed.provider_reported_cost_usd, null);
+  assert.equal(mixed.model_usage[0].provider_reported_cost_usd, null);
+});
+
+test('#122: review prompt explains safe Git calls and denial recovery', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const prompt = fs.readFileSync(path.join(__dirname, '..', 'prompts', 'code-review.md'), 'utf8');
+  for (const phrase of ['one Git command per Bash call', 'git -C', 'retry the needed read']) {
+    assert.ok(prompt.includes(phrase), `missing ${phrase}`);
+  }
 });
 
 test('keeps complete review clean even if a tool call was denied', () => {
