@@ -21,7 +21,7 @@ func runInit(args []string, out, errout io.Writer) int {
 	var (
 		targets     = f.StringSlice("target", nil, "Agents to install for (claude, codex); default is whichever are configured")
 		force       = f.Bool("force", false, "Replace a skill that differs from the one this binary ships")
-		permissions = f.Bool("permissions", false, "Pre-approve Bosun review commands for Codex across sessions")
+		permissions = f.Bool("permissions", true, "Install persistent Bosun review command permissions (use --permissions=false to opt out)")
 		print       = f.Bool("print", false, "Write the skill to stdout without installing it")
 	)
 	if err := f.Parse(args); err != nil {

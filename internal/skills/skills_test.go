@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -488,9 +489,47 @@ func TestInstallPermissions(t *testing.T) {
 	if err != nil || results[0].Action != Replaced {
 		t.Fatalf("force: %+v, %v", results, err)
 	}
-	results, err = InstallPermissions([]Target{{Name: "claude", Dir: t.TempDir()}}, false)
-	if err != nil || len(results) != 0 {
-		t.Fatalf("Claude needs no rules file: %+v, %v", results, err)
+}
+
+func TestInstallClaudePermissionsPreservesSettings(t *testing.T) {
+	target := Target{Name: "claude", Dir: t.TempDir()}
+	path := filepath.Join(target.Dir, "settings.json")
+	original := `{"theme":"dark","permissions":{"allow":["Bash(git status)"],"deny":["Bash(rm:*)"]}}`
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	results, err := InstallPermissions([]Target{target}, false)
+	if err != nil || len(results) != 1 || results[0].Action != Replaced {
+		t.Fatalf("install: %+v, %v", results, err)
+	}
+	var settings struct {
+		Theme       string `json:"theme"`
+		Permissions struct {
+			Allow []string `json:"allow"`
+			Deny  []string `json:"deny"`
+		} `json:"permissions"`
+	}
+	body, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(body, &settings) != nil {
+		t.Fatalf("read merged settings: %v, %s", err, body)
+	}
+	if settings.Theme != "dark" || !slices.Contains(settings.Permissions.Allow, "Bash(git status)") || !slices.Contains(settings.Permissions.Deny, "Bash(rm:*)") {
+		t.Fatalf("lost existing settings: %+v", settings)
+	}
+	for _, grant := range claudeReviewGrants {
+		if !slices.Contains(settings.Permissions.Allow, grant) {
+			t.Errorf("missing grant %q", grant)
+		}
+	}
+	results, err = InstallPermissions([]Target{target}, false)
+	if err != nil || results[0].Action != Unchanged {
+		t.Fatalf("repeat: %+v, %v", results, err)
+	}
+	if err := os.WriteFile(path, []byte(`{"permissions":{"allow":"bad"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallPermissions([]Target{target}, false); err == nil {
+		t.Fatal("invalid settings were silently overwritten")
 	}
 }
 
