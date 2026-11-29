@@ -533,6 +533,81 @@ func TestInstallClaudePermissionsPreservesSettings(t *testing.T) {
 	}
 }
 
+func TestInstallClaudePermissionsPreservesSymlink(t *testing.T) {
+	root := t.TempDir()
+	target := Target{Name: "claude", Dir: filepath.Join(root, ".claude")}
+	if err := os.MkdirAll(target.Dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "dotfiles-settings.json")
+	if err := os.WriteFile(source, []byte(`{"theme":"dark"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(target.Dir, "settings.json")
+	if err := os.Symlink(source, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallPermissions([]Target{target}, false); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("settings symlink lost: %v, %v", info, err)
+	}
+	body, err := os.ReadFile(source)
+	if err != nil || !strings.Contains(string(body), "Bash(bosun review-result:*)") {
+		t.Fatalf("source not updated: %v, %s", err, body)
+	}
+}
+
+func TestReplaceClaudeSettingsRejectsConcurrentEdit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	original := []byte(`{"theme":"dark"}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	concurrent := []byte(`{"theme":"light"}`)
+	if err := os.WriteFile(path, concurrent, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceClaudeSettings(path, original, info, []byte(`{"theme":"dark","permissions":{}}`), 0600); err == nil {
+		t.Fatal("concurrent edit was overwritten")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, concurrent) {
+		t.Fatalf("concurrent edit lost: %v, %s", err, got)
+	}
+}
+
+func TestReplaceClaudeSettingsRejectsConcurrentReplacement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	original := []byte(`{"theme":"dark"}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := path + ".replacement"
+	if err := os.WriteFile(replacement, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceClaudeSettings(path, original, info, []byte(`{"permissions":{}}`), 0600); err == nil {
+		t.Fatal("replacement with identical contents was overwritten")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("concurrent replacement lost: %v, %s", err, got)
+	}
+}
+
 // Claude Code matches a Bash grant as `Bash(<command prefix>:*)` in a
 // comma-separated list. A space-separated list of `Bash(bosun review *)`
 // matches nothing, so the skill would keep prompting for every command it

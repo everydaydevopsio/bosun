@@ -3,9 +3,13 @@ package skills
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 var claudeReviewGrants = []string{
@@ -65,19 +69,30 @@ func InstallPermissions(targets []Target, force bool) ([]Result, error) {
 func installClaudePermissions(target Target) (Result, error) {
 	path := filepath.Join(target.Dir, "settings.json")
 	result := Result{Target: target, Path: path, Action: Installed}
+	writePath := path
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		writePath, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return result, fmt.Errorf("resolve %s: %w", path, err)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return result, fmt.Errorf("inspect %s: %w", path, err)
+	}
 	settings := map[string]json.RawMessage{}
 	mode := os.FileMode(0600)
-	existing, err := os.ReadFile(path)
+	existing, err := os.ReadFile(writePath)
+	var originalInfo os.FileInfo
 	switch {
 	case err == nil:
 		result.Action = Unchanged
 		if err := json.Unmarshal(existing, &settings); err != nil || settings == nil {
 			return result, fmt.Errorf("parse %s: expected a JSON object: %v", path, err)
 		}
-		info, err := os.Stat(path)
+		info, err := os.Stat(writePath)
 		if err != nil {
 			return result, err
 		}
+		originalInfo = info
 		mode = info.Mode().Perm()
 	case !os.IsNotExist(err):
 		return result, fmt.Errorf("read %s: %w", path, err)
@@ -123,30 +138,65 @@ func installClaudePermissions(target Target) (Result, error) {
 		return result, err
 	}
 	body = append(body, '\n')
-	if err := os.MkdirAll(target.Dir, 0755); err != nil {
-		return result, err
-	}
-	tmp, err := os.CreateTemp(target.Dir, ".bosun-settings-*")
-	if err != nil {
-		return result, err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(body); err != nil {
-		tmp.Close()
-		return result, err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return result, err
-	}
-	if err := tmp.Close(); err != nil {
-		return result, err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := replaceClaudeSettings(writePath, existing, originalInfo, body, mode); err != nil {
 		return result, err
 	}
 	if result.Action == Unchanged {
 		result.Action = Replaced
 	}
 	return result, nil
+}
+
+// replaceClaudeSettings serializes Bosun writers and refuses to replace a
+// settings snapshot changed by another editor after the caller read it.
+func replaceClaudeSettings(path string, original []byte, originalInfo os.FileInfo, body []byte, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(path+".bosun.lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err = unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EAGAIN) {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("timed out waiting for Claude settings lock: %s", path)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	defer unix.Flock(int(lock.Fd()), unix.LOCK_UN)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".bosun-settings-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(body); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	current, readErr := os.ReadFile(path)
+	currentInfo, statErr := os.Stat(path)
+	if originalInfo == nil {
+		if !os.IsNotExist(readErr) || !os.IsNotExist(statErr) {
+			return fmt.Errorf("Claude settings changed during bosun init: %s; retry", path)
+		}
+	} else if readErr != nil || statErr != nil || !bytes.Equal(current, original) || !os.SameFile(originalInfo, currentInfo) {
+		return fmt.Errorf("Claude settings changed during bosun init: %s; retry", path)
+	}
+	return os.Rename(tmp.Name(), path)
 }
