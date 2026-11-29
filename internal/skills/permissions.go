@@ -150,6 +150,10 @@ func installClaudePermissions(target Target) (Result, error) {
 // replaceClaudeSettings serializes Bosun writers and refuses to replace a
 // settings snapshot changed by another editor after the caller read it.
 func replaceClaudeSettings(path string, original []byte, originalInfo os.FileInfo, body []byte, mode os.FileMode) error {
+	return replaceClaudeSettingsWithHook(path, original, originalInfo, body, mode, nil)
+}
+
+func replaceClaudeSettingsWithHook(path string, original []byte, originalInfo os.FileInfo, body []byte, mode os.FileMode, beforeReplace func()) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
@@ -177,7 +181,12 @@ func replaceClaudeSettings(path string, original []byte, originalInfo os.FileInf
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	keepDisplaced := false
+	defer func() {
+		if !keepDisplaced {
+			os.Remove(tmp.Name())
+		}
+	}()
 	if _, err := tmp.Write(body); err != nil {
 		tmp.Close()
 		return err
@@ -198,5 +207,26 @@ func replaceClaudeSettings(path string, original []byte, originalInfo os.FileInf
 	} else if readErr != nil || statErr != nil || !bytes.Equal(current, original) || !os.SameFile(originalInfo, currentInfo) {
 		return fmt.Errorf("Claude settings changed during bosun init: %s; retry", path)
 	}
-	return os.Rename(tmp.Name(), path)
+	if beforeReplace != nil {
+		beforeReplace()
+	}
+	if originalInfo == nil {
+		// Link creates the destination only if it is still absent.
+		if err := os.Link(tmp.Name(), path); err != nil {
+			return fmt.Errorf("create Claude settings only if absent: %w", err)
+		}
+		return nil
+	}
+	// An exchange retains the displaced file at tmp.Name() so an editor save
+	// during the final check cannot be silently destroyed.
+	if err := exchangeClaudeSettings(tmp.Name(), path); err != nil {
+		return fmt.Errorf("exchange Claude settings: %w", err)
+	}
+	displaced, readErr := os.ReadFile(tmp.Name())
+	displacedInfo, statErr := os.Stat(tmp.Name())
+	if readErr != nil || statErr != nil || !bytes.Equal(displaced, original) || !os.SameFile(originalInfo, displacedInfo) {
+		keepDisplaced = true
+		return fmt.Errorf("Claude settings changed during bosun init; displaced version preserved at %s; reconcile it with %s", tmp.Name(), path)
+	}
+	return nil
 }

@@ -608,6 +608,48 @@ func TestReplaceClaudeSettingsRejectsConcurrentReplacement(t *testing.T) {
 	}
 }
 
+func TestReplaceClaudeSettingsPreservesSaveDuringExchange(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	original := []byte(`{"theme":"dark"}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	concurrent := []byte(`{"theme":"light"}`)
+	body := []byte(`{"theme":"dark","permissions":{"allow":["Bash(bosun review:*)"]}}`)
+	err = replaceClaudeSettingsWithHook(path, original, info, body, 0600, func() {
+		replacement := filepath.Join(dir, "editor-save")
+		if err := os.WriteFile(replacement, concurrent, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(replacement, path); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err == nil || !strings.Contains(err.Error(), "preserved at") {
+		t.Fatalf("missing conflict report: %v", err)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, ".bosun-settings-*"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("displaced settings not retained: %v, %v", files, err)
+	}
+	displaced, err := os.ReadFile(files[0])
+	if err != nil || !bytes.Equal(displaced, concurrent) {
+		t.Fatalf("editor save lost: %v, %s", err, displaced)
+	}
+	if info, err := os.Stat(files[0]); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("displaced settings permissions changed: %v, %v", info, err)
+	}
+	active, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(active, body) {
+		t.Fatalf("Bosun settings not installed: %v, %s", err, active)
+	}
+}
+
 // Claude Code matches a Bash grant as `Bash(<command prefix>:*)` in a
 // comma-separated list. A space-separated list of `Bash(bosun review *)`
 // matches nothing, so the skill would keep prompting for every command it

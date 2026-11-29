@@ -601,6 +601,11 @@ Claude's `permissions.allow` and remove the Codex rules file. Edited Codex
 rules survive repeated setup unless `--force` is supplied. `--print` remains
 read-only and prints the shared skill, not the permission settings.
 
+If Claude settings change while `bosun init` writes them, it stops and names
+the displaced settings file when needed. Reconcile that file with
+`settings.json` before retrying; it may contain private settings, so keep its
+file permissions restricted.
+
 Codex loads every `.rules` file in that directory, so the Bosun file sits
 alongside `default.rules` rather than replacing it. One unparsable file there
 stops Codex from starting and names the offending file and line; if that
