@@ -13,6 +13,20 @@ the previous tag. Do not hand-edit released sections.
   publishing, and signed and notarized macOS CLI archives distributed through
   the `everydaydevopsio/homebrew-bosun` tap.
 
+## [0.4.3] - 2026-11-29
+
+### Highlights
+More reliable Bosun review permissions and safer updates to Claude settings.
+
+### Fixes
+- Preserve existing Claude settings when merging permissions.
+- Prevent concurrent settings saves from overwriting one another’s changes.
+
+### Changes
+- Install persistent permissions for the Bosun review command. (#124)
+
+**Full changelog:** [v0.4.2...v0.4.3](../../compare/v0.4.2...v0.4.3)
+
 ## [0.4.2] - 2026-11-28
 
 ### Highlights
