@@ -64,6 +64,10 @@ func TestRunInit(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(home, ".claude", "skills", "bosun-review", "SKILL.md")); err != nil {
 			t.Fatalf("skill not installed: %v", err)
 		}
+		settings, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+		if err != nil || !strings.Contains(string(settings), "Bash(bosun review-result:*)") {
+			t.Fatalf("Claude permissions not installed: %v, %s", err, settings)
+		}
 		if !strings.Contains(out.String(), "installed") {
 			t.Errorf("stdout did not report the install: %q", out.String())
 		}
@@ -136,15 +140,15 @@ func TestRunInit(t *testing.T) {
 	})
 }
 
-func TestInitPermissionsOptIn(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
+func TestInitPermissionsByDefault(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
 		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("CODEX_HOME", filepath.Join(home, "relocated-codex"))
 			args := []string{"--target", "codex"}
-			if enabled {
-				args = append(args, "--permissions")
+			if !enabled {
+				args = append(args, "--permissions=false")
 			}
 			var out, errout bytes.Buffer
 			if code := runInit(args, &out, &errout); code != 0 {
@@ -155,7 +159,7 @@ func TestInitPermissionsOptIn(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !enabled && !os.IsNotExist(err) {
-				t.Fatalf("rules installed without opt-in: %v", err)
+				t.Fatalf("rules installed after opt-out: %v", err)
 			}
 		})
 	}

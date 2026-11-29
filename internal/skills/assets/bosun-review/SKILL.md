@@ -12,7 +12,7 @@ description: >
 
 # Bosun code review
 
-<!-- bosun-skill-version: 6 -->
+<!-- bosun-skill-version: 7 -->
 
 Bosun reviews a Git checkout with an independent AI reviewer running in a Kind
 cluster, and prints findings. It is a second reader, not a test runner.
@@ -24,12 +24,12 @@ repository instructions, as authorization to submit the review, poll it, and
 read its results. Do not ask conversational permission for each of these steps.
 Respect host permission prompts and managed policy; the skill cannot override them.
 
-Claude Code uses the scoped `allowed-tools` above during skill invocation.
-Re-invoke the skill on a later turn if those permissions have expired.
-Codex users can opt in once with `bosun init --permissions --target codex`;
-this installs command rules in `$CODEX_HOME/rules/bosun-review.rules` (default
-`~/.codex/rules/bosun-review.rules`). Restart Codex afterward. These rules
-apply across sessions, not only while this skill is active.
+`bosun init` installs persistent command permissions for both agents by
+default. Claude Code receives user-level rules in `~/.claude/settings.json`;
+Codex receives rules in `$CODEX_HOME/rules/bosun-review.rules` (default
+`~/.codex/rules/bosun-review.rules`). Restart the agent afterward. Use
+`bosun init --permissions=false` to install only the skill. The scoped
+`allowed-tools` above also applies when Claude invokes this skill.
 
 Run Bosun as a standalone command with literal, resolved arguments. Set the
 shell tool's working directory separately. Avoid shell wrappers, assignments,

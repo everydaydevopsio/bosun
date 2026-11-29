@@ -584,22 +584,27 @@ flagged as unconfirmed progress. A quiet warning never kills the review by itsel
 
 ### Avoid repeated review command approvals
 
-After upgrading Bosun, refresh the installed skill:
+After upgrading Bosun, refresh the installed skill and persistent command
+permissions:
 
 ```bash
 bosun init --force
-# Optional: allow review commands across Codex sessions.
-bosun init --target codex --permissions
 ```
 
-Restart the coding agent. Claude Code receives skill-scoped permissions for
-`bosun help`, `review`, `review-status`, and `review-result` when the skill is
-invoked, as `Bash(bosun review:*)`-style command-prefix grants. Re-invoke it on
-subsequent turns when needed. Codex's optional rules live in
+Restart the coding agent. Claude Code receives user-level grants in
+`~/.claude/settings.json`, merged with existing settings, plus skill-scoped
+grants when the skill is invoked. Codex's rules live in
 `${CODEX_HOME:-~/.codex}/rules/bosun-review.rules` and apply across sessions,
-including outside the skill. Remove that file to revoke the grants. Edited
+including outside the skill. `bosun init --permissions=false` installs only
+the skill. To revoke persistent grants, remove the four Bosun entries from
+Claude's `permissions.allow` and remove the Codex rules file. Edited Codex
 rules survive repeated setup unless `--force` is supplied. `--print` remains
-read-only and prints the shared skill, not the Codex rules.
+read-only and prints the shared skill, not the permission settings.
+
+If Claude settings change while `bosun init` writes them, it stops and names
+the displaced settings file when needed. Reconcile that file with
+`settings.json` before retrying; it may contain private settings, so keep its
+file permissions restricted.
 
 Codex loads every `.rules` file in that directory, so the Bosun file sits
 alongside `default.rules` rather than replacing it. One unparsable file there

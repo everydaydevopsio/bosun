@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -488,9 +489,164 @@ func TestInstallPermissions(t *testing.T) {
 	if err != nil || results[0].Action != Replaced {
 		t.Fatalf("force: %+v, %v", results, err)
 	}
-	results, err = InstallPermissions([]Target{{Name: "claude", Dir: t.TempDir()}}, false)
-	if err != nil || len(results) != 0 {
-		t.Fatalf("Claude needs no rules file: %+v, %v", results, err)
+}
+
+func TestInstallClaudePermissionsPreservesSettings(t *testing.T) {
+	target := Target{Name: "claude", Dir: t.TempDir()}
+	path := filepath.Join(target.Dir, "settings.json")
+	original := `{"theme":"dark","permissions":{"allow":["Bash(git status)"],"deny":["Bash(rm:*)"]}}`
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	results, err := InstallPermissions([]Target{target}, false)
+	if err != nil || len(results) != 1 || results[0].Action != Replaced {
+		t.Fatalf("install: %+v, %v", results, err)
+	}
+	var settings struct {
+		Theme       string `json:"theme"`
+		Permissions struct {
+			Allow []string `json:"allow"`
+			Deny  []string `json:"deny"`
+		} `json:"permissions"`
+	}
+	body, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(body, &settings) != nil {
+		t.Fatalf("read merged settings: %v, %s", err, body)
+	}
+	if settings.Theme != "dark" || !slices.Contains(settings.Permissions.Allow, "Bash(git status)") || !slices.Contains(settings.Permissions.Deny, "Bash(rm:*)") {
+		t.Fatalf("lost existing settings: %+v", settings)
+	}
+	for _, grant := range claudeReviewGrants {
+		if !slices.Contains(settings.Permissions.Allow, grant) {
+			t.Errorf("missing grant %q", grant)
+		}
+	}
+	results, err = InstallPermissions([]Target{target}, false)
+	if err != nil || results[0].Action != Unchanged {
+		t.Fatalf("repeat: %+v, %v", results, err)
+	}
+	if err := os.WriteFile(path, []byte(`{"permissions":{"allow":"bad"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallPermissions([]Target{target}, false); err == nil {
+		t.Fatal("invalid settings were silently overwritten")
+	}
+}
+
+func TestInstallClaudePermissionsPreservesSymlink(t *testing.T) {
+	root := t.TempDir()
+	target := Target{Name: "claude", Dir: filepath.Join(root, ".claude")}
+	if err := os.MkdirAll(target.Dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "dotfiles-settings.json")
+	if err := os.WriteFile(source, []byte(`{"theme":"dark"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(target.Dir, "settings.json")
+	if err := os.Symlink(source, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallPermissions([]Target{target}, false); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("settings symlink lost: %v, %v", info, err)
+	}
+	body, err := os.ReadFile(source)
+	if err != nil || !strings.Contains(string(body), "Bash(bosun review-result:*)") {
+		t.Fatalf("source not updated: %v, %s", err, body)
+	}
+}
+
+func TestReplaceClaudeSettingsRejectsConcurrentEdit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	original := []byte(`{"theme":"dark"}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	concurrent := []byte(`{"theme":"light"}`)
+	if err := os.WriteFile(path, concurrent, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceClaudeSettings(path, original, info, []byte(`{"theme":"dark","permissions":{}}`), 0600); err == nil {
+		t.Fatal("concurrent edit was overwritten")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, concurrent) {
+		t.Fatalf("concurrent edit lost: %v, %s", err, got)
+	}
+}
+
+func TestReplaceClaudeSettingsRejectsConcurrentReplacement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	original := []byte(`{"theme":"dark"}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := path + ".replacement"
+	if err := os.WriteFile(replacement, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceClaudeSettings(path, original, info, []byte(`{"permissions":{}}`), 0600); err == nil {
+		t.Fatal("replacement with identical contents was overwritten")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("concurrent replacement lost: %v, %s", err, got)
+	}
+}
+
+func TestReplaceClaudeSettingsPreservesSaveDuringExchange(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	original := []byte(`{"theme":"dark"}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	concurrent := []byte(`{"theme":"light"}`)
+	body := []byte(`{"theme":"dark","permissions":{"allow":["Bash(bosun review:*)"]}}`)
+	err = replaceClaudeSettingsWithHook(path, original, info, body, 0600, func() {
+		replacement := filepath.Join(dir, "editor-save")
+		if err := os.WriteFile(replacement, concurrent, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(replacement, path); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err == nil || !strings.Contains(err.Error(), "preserved at") {
+		t.Fatalf("missing conflict report: %v", err)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, ".bosun-settings-*"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("displaced settings not retained: %v, %v", files, err)
+	}
+	displaced, err := os.ReadFile(files[0])
+	if err != nil || !bytes.Equal(displaced, concurrent) {
+		t.Fatalf("editor save lost: %v, %s", err, displaced)
+	}
+	if info, err := os.Stat(files[0]); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("displaced settings permissions changed: %v, %v", info, err)
+	}
+	active, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(active, body) {
+		t.Fatalf("Bosun settings not installed: %v, %s", err, active)
 	}
 }
 
