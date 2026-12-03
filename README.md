@@ -51,35 +51,6 @@ Bosun is orchestration, not another agent runtime. The same review primitive run
 
 Bosun speaks bridgectl's gRPC `BridgeService` directly rather than shelling out: it starts a session, delivers the prompt with `WriteInput`, and ends the session with `StopSession`. See [docs/bridgectl.md](docs/bridgectl.md).
 
-## Develop this repo with bridgectl and env-secrets
-
-Install `bridgectl` and `env-secrets`, and make sure your AWS profile can read
-the configured Secrets Manager secret. Copy the example launch config:
-
-```bash
-cp .bridgectl.yaml.example .bridgectl.yaml
-```
-
-The example uses placeholders. Set the AWS secret name and region in your local
-`.bridgectl.yaml`; add `profile` if you use a named AWS profile. Use a
-project-scoped secret containing only the provider credentials this repo needs.
-The local file is gitignored; commit changes to the example only when updating
-the shared developer defaults. See the [bridgectl developer setup guide](docs/local-development.md#developing-bosun-with-bridgectl-and-env-secrets).
-
-Log into Bridge once if this machine is not enrolled, then launch Bosun from
-the repository root:
-
-```bash
-bridgectl login https://bridge.orchael.com
-bridgectl "$PWD"
-```
-
-The `secrets.aws` section tells bridgectl to preflight and run `env-secrets`
-for the agent process. Secret values are delivered to that process and are not
-stored in `.bridgectl.yaml`. You do not need to run `env-secrets` manually or
-create a separate `.env-secrets.yaml` file. `bridge.required: true` makes the
-launch stop unless this installation is enrolled with Bridge.
-
 ## Local development — no GitHub required
 
 Bosun reviews any local Git checkout, including uncommitted changes, in a Kind
@@ -273,6 +244,25 @@ Releases are cut from **Actions → Publish** with a `patch`/`minor`/`major` cho
 one tag produces the image, the chart, and the signed CLI archives. See
 [docs/releasing.md](docs/releasing.md) for the required secrets and the recovery
 procedure for a release that fails after tagging.
+
+## Develop this repo with bridgectl and env-secrets
+
+Use bridgectl v1.8.0 or later, with `env-secrets` installed on the same host as
+the bridgectl daemon. Copy `.bridgectl.yaml.example` to `.bridgectl.yaml`, set
+the AWS secret name and region, and add `profile` if you use a named AWS
+profile. Then enroll with Bridge once and launch from the repository root:
+
+```bash
+cp .bridgectl.yaml.example .bridgectl.yaml
+bridgectl login https://bridge.orchael.com
+bridgectl "$PWD"
+```
+
+Use a project-scoped secret containing only the provider credentials this repo
+needs. The `secrets.aws` config makes bridgectl run `env-secrets` for the agent;
+`bridge.required: true` requires Bridge enrollment. See the [full developer
+setup guide](docs/local-development.md#developing-bosun-with-bridgectl-and-env-secrets)
+and [bridgectl's configuration reference](https://github.com/orchael/bridgectl/blob/main/docs/docs/reference/configuration.md).
 
 ## License
 

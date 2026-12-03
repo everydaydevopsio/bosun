@@ -37,37 +37,6 @@ failed check.
 Everything below is for working on Bosun from a source checkout, where reviews
 run a locally built `bosun:dev` image instead of the published one.
 
-### Developing Bosun with bridgectl and env-secrets
-
-To launch an agent directly from this checkout, install `bridgectl` and
-`env-secrets` on the same host as the bridgectl daemon. Configure AWS
-credentials with permission to read the selected Secrets Manager secret, then
-copy the example:
-
-```bash
-cp .bridgectl.yaml.example .bridgectl.yaml
-```
-
-Set `secrets.aws.names` and `secrets.aws.region` in `.bridgectl.yaml` to a
-secret and region your AWS credentials can access. Add `secrets.aws.profile`
-if you use a named AWS CLI profile. Keep the secret project-scoped and limited
-to the provider credentials needed for Bosun development. The example uses
-placeholders and will not launch until you replace them. The local config is
-gitignored.
-
-Enroll this installation with Bridge once, then launch from the repository
-root:
-
-```bash
-bridgectl login https://bridge.orchael.com
-bridgectl "$PWD"
-```
-
-The `secrets.aws` block makes bridgectl preflight and invoke `env-secrets` for
-the agent process. The secret values are not written to the config or passed
-as command-line arguments. `bridge.required: true` requires a valid Bridge
-enrollment before launch. No separate `.env-secrets.yaml` file is needed.
-
 ## Requirements
 
 Install Go 1.26 or newer for local builds and tests. Run `make setup` to check
@@ -649,3 +618,35 @@ other programs in the same invocation and still triggers prompts. These grants c
 Kind setup and model usage), polling, and result reads. They do not allow all
 Bosun subcommands, arbitrary shell execution, or override managed policies,
 network restrictions, explicit ask/deny rules, or workspace trust requirements.
+
+## Developing Bosun with bridgectl and env-secrets
+
+To start an agent directly from this checkout, install bridgectl v1.8.0 or later
+and `env-secrets` on the same host as the bridgectl daemon. Configure AWS
+credentials with permission to read the selected Secrets Manager secret, then
+copy the example:
+
+```bash
+cp .bridgectl.yaml.example .bridgectl.yaml
+```
+
+Set `secrets.aws.names` and `secrets.aws.region` in `.bridgectl.yaml` to a
+secret and region your AWS credentials can access. Add `secrets.aws.profile`
+if you use a named AWS CLI profile. Keep the secret project-scoped and limited
+to the provider credentials needed for Bosun development. The example uses
+placeholders and will not launch until you replace them. The local config is
+gitignored.
+
+Enroll this installation with Bridge once, then launch from the repository
+root:
+
+```bash
+bridgectl login https://bridge.orchael.com
+bridgectl "$PWD"
+```
+
+The `secrets.aws` block makes bridgectl preflight and invoke `env-secrets` for
+the agent process. The secret values are not written to the config or passed
+as command-line arguments. `bridge.required: true` requires a valid Bridge
+enrollment before launch. See [bridgectl's configuration reference](https://github.com/orchael/bridgectl/blob/main/docs/docs/reference/configuration.md).
+No separate `.env-secrets.yaml` file is needed.
