@@ -258,6 +258,11 @@ bridgectl login https://bridge.orchael.com
 bridgectl "$PWD"
 ```
 
+This direct Bridge workflow is optional and requires authorization to enroll
+with the Bridge instance at that URL. For local code reviews without Bridge
+access, use the [Kind-based local review flow](#local-development--no-github-required)
+above.
+
 Use a project-scoped secret containing only the provider credentials this repo
 needs. The `secrets.aws` config makes bridgectl run `env-secrets` for the agent;
 `bridge.required: true` requires Bridge enrollment. See the [full developer

@@ -8,7 +8,11 @@ Bosun runs its Go reviewer inside the bridgectl image and drives the local
 The Dockerfile pins `ghcr.io/orchael/bridgectl:v1.4.4`; the image publishes
 version tags, not `latest`. Override the pin with `BRIDGECTL_VERSION` for
 `make build` / `make kind-up`, or `--build-arg BRIDGECTL_VERSION=vX.Y.Z` for
-Docker. Keep the pin aligned with the version used in your environment.
+Docker. This pin controls the bridgectl worker image; it does not set the
+version of the host CLI used to launch a direct local agent session. That host
+CLI needs bridgectl v1.8.0 or later for repository `secrets.aws` and
+`bridge.required` settings, and does not need to match the worker image. See
+[local developer setup](local-development.md#developing-bosun-with-bridgectl-and-env-secrets).
 
 ## Driving a session
 
