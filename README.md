@@ -245,6 +245,30 @@ one tag produces the image, the chart, and the signed CLI archives. See
 [docs/releasing.md](docs/releasing.md) for the required secrets and the recovery
 procedure for a release that fails after tagging.
 
+## Develop this repo with bridgectl and env-secrets
+
+Use bridgectl v1.8.0 or later, with `env-secrets` installed on the same host as
+the bridgectl daemon. Copy `.bridgectl.yaml.example` to `.bridgectl.yaml`, set
+the AWS secret name and region, and add `profile` if you use a named AWS
+profile. Then enroll with Bridge once and launch from the repository root:
+
+```bash
+cp .bridgectl.yaml.example .bridgectl.yaml
+bridgectl login https://bridge.orchael.com
+bridgectl "$PWD"
+```
+
+This direct Bridge workflow is optional and requires authorization to enroll
+with the Bridge instance at that URL. For local code reviews without Bridge
+access, use the [Kind-based local review flow](#local-development--no-github-required)
+above.
+
+Use a project-scoped secret containing only the provider credentials this repo
+needs. The `secrets.aws` config makes bridgectl run `env-secrets` for the agent;
+`bridge.required: true` requires Bridge enrollment. See the [full developer
+setup guide](docs/local-development.md#developing-bosun-with-bridgectl-and-env-secrets)
+and [bridgectl's configuration reference](https://github.com/orchael/bridgectl/blob/main/docs/docs/reference/configuration.md).
+
 ## License
 
 MIT License - see [LICENSE](LICENSE) file for details.

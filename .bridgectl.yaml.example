@@ -1,0 +1,13 @@
+version: 1
+project:
+  id: bosun
+agent:
+  provider: claude
+bridge:
+  required: true
+  url: https://bridge.orchael.com
+secrets:
+  aws:
+    names:
+      - your/aws/secret
+    region: your-aws-region

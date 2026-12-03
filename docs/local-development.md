@@ -618,3 +618,41 @@ other programs in the same invocation and still triggers prompts. These grants c
 Kind setup and model usage), polling, and result reads. They do not allow all
 Bosun subcommands, arbitrary shell execution, or override managed policies,
 network restrictions, explicit ask/deny rules, or workspace trust requirements.
+
+## Developing Bosun with bridgectl and env-secrets
+
+This optional direct-agent workflow is for contributors authorized to enroll
+with the hosted Bridge instance and read a suitable AWS secret. The Kind-based
+local review flow earlier in this guide does not require Bridge or
+env-secrets setup.
+
+To start an agent directly from this checkout, install bridgectl v1.8.0 or later
+and `env-secrets` on the same host as the bridgectl daemon. Configure AWS
+credentials with permission to read the selected Secrets Manager secret, then
+copy the example:
+
+```bash
+cp .bridgectl.yaml.example .bridgectl.yaml
+```
+
+Set `secrets.aws.names` and `secrets.aws.region` in `.bridgectl.yaml` to a
+secret and region your AWS credentials can access. Add `secrets.aws.profile`
+if you use a named AWS CLI profile. Keep the secret project-scoped and limited
+to the provider credentials needed for Bosun development. The example uses
+placeholders and will not launch until you replace them. The local config is
+gitignored.
+
+Enroll this installation with Bridge once, then launch from the repository
+root:
+
+```bash
+bridgectl login https://bridge.orchael.com
+bridgectl "$PWD"
+```
+
+The `secrets.aws` block makes bridgectl preflight and invoke `env-secrets` for
+the agent process. The secret values are not written to the config or passed
+as command-line arguments. `bridge.required: true` requires a valid Bridge
+enrollment before launch. See [bridgectl's configuration reference](https://github.com/orchael/bridgectl/blob/main/docs/docs/reference/configuration.md).
+No separate `.env-secrets.yaml` file is needed. For the difference between this
+host CLI and Bosun's pinned worker image, see [Working with bridgectl](bridgectl.md#base-image-pinning).
