@@ -51,6 +51,34 @@ Bosun is orchestration, not another agent runtime. The same review primitive run
 
 Bosun speaks bridgectl's gRPC `BridgeService` directly rather than shelling out: it starts a session, delivers the prompt with `WriteInput`, and ends the session with `StopSession`. See [docs/bridgectl.md](docs/bridgectl.md).
 
+## Develop this repo with bridgectl and env-secrets
+
+Install `bridgectl` and `env-secrets`, and make sure your AWS profile can read
+the configured Secrets Manager secret. Copy the example launch config:
+
+```bash
+cp .bridgectl.yaml.example .bridgectl.yaml
+```
+
+The example uses the `default` AWS profile in `us-east-1` and secret
+`marka/local`. Change those fields in your local `.bridgectl.yaml` if your
+credentials or secret differ. The local file is gitignored; commit changes to
+the example only when updating the shared developer defaults.
+
+Log into Bridge once if this machine is not enrolled, then launch Bosun from
+the repository root:
+
+```bash
+bridgectl login https://bridge.orchael.com
+bridgectl "$PWD"
+```
+
+The `secrets.aws` section tells bridgectl to preflight and run `env-secrets`
+for the agent process. Secret values are delivered to that process and are not
+stored in `.bridgectl.yaml`. You do not need to run `env-secrets` manually or
+create a separate `.env-secrets.yaml` file. `bridge.required: true` makes the
+launch stop unless this installation is enrolled with Bridge.
+
 ## Local development — no GitHub required
 
 Bosun reviews any local Git checkout, including uncommitted changes, in a Kind
