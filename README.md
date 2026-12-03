@@ -60,10 +60,11 @@ the configured Secrets Manager secret. Copy the example launch config:
 cp .bridgectl.yaml.example .bridgectl.yaml
 ```
 
-The example uses the `default` AWS profile in `us-east-1` and secret
-`marka/local`. Change those fields in your local `.bridgectl.yaml` if your
-credentials or secret differ. The local file is gitignored; commit changes to
-the example only when updating the shared developer defaults.
+The example uses placeholders. Set the AWS secret name and region in your local
+`.bridgectl.yaml`; add `profile` if you use a named AWS profile. Use a
+project-scoped secret containing only the provider credentials this repo needs.
+The local file is gitignored; commit changes to the example only when updating
+the shared developer defaults. See the [bridgectl developer setup guide](docs/local-development.md#developing-bosun-with-bridgectl-and-env-secrets).
 
 Log into Bridge once if this machine is not enrolled, then launch Bosun from
 the repository root:
