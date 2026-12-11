@@ -51,7 +51,7 @@ func writeWorkerEvidence(root string, summary UsageSummary, structured, coverage
 		BaseRevision: workerRevision(summary.BaseSHA), HeadRevision: workerRevision(summary.HeadSHA),
 		PromptVersion: evidence.Unknown, ConfigDigest: evidence.Unknown,
 		Provider: summary.Provider, Model: evidence.Unknown, Effort: summary.Effort,
-		Outcome: summary.Outcome, FindingsStatus: evidence.Unknown,
+		Outcome: summary.Outcome, FailureStage: string(summary.FailureStage), FindingsStatus: evidence.Unknown,
 		CoverageDigest: workerEvidenceDigest(coverage), UsageDigest: evidence.Unknown,
 		RecordedAt: started, ExpiresAt: started.Add(evidence.DefaultRetention().Metadata)}
 	if m.Provider == "" {

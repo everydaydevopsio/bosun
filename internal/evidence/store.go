@@ -168,6 +168,15 @@ func (s *Store) Write(m Manifest) error {
 // PruneExpired deletes only valid manifests in this private store. Corrupt
 // records require explicit investigation rather than silent destruction.
 func (s *Store) PruneExpired(now time.Time) (int, error) {
+	lock, err := os.OpenFile(filepath.Join(s.root, ".lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return 0, err
+	}
+	defer lock.Close()
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
+		return 0, err
+	}
+	defer unix.Flock(int(lock.Fd()), unix.LOCK_UN)
 	entries, err := os.ReadDir(s.root)
 	if err != nil {
 		return 0, err
@@ -180,15 +189,34 @@ func (s *Store) PruneExpired(now time.Time) (int, error) {
 		if !entry.Type().IsRegular() {
 			return removed, errors.New("cannot prune unsafe evidence entry")
 		}
-		var m Manifest
-		b, err := os.ReadFile(filepath.Join(s.root, entry.Name()))
-		if err != nil || json.Unmarshal(b, &m) != nil || m.Verify() != nil {
+		info, err := entry.Info()
+		if err != nil || info.Size() > 1<<20 || info.Mode().Perm()&0077 != 0 {
+			return removed, errors.New("cannot prune unsafe evidence file")
+		}
+		path := filepath.Join(s.root, entry.Name())
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return removed, err
+		}
+		var identity struct {
+			ReviewID  string `json:"review_id"`
+			AttemptID string `json:"attempt_id"`
+		}
+		if json.Unmarshal(b, &identity) != nil {
+			return removed, errors.New("cannot prune malformed evidence")
+		}
+		expected, err := s.path(identity.ReviewID, identity.AttemptID)
+		if err != nil || expected != path {
+			return removed, errors.New("cannot prune mismatched evidence path")
+		}
+		m, err := s.Read(identity.ReviewID, identity.AttemptID)
+		if err != nil {
 			return removed, errors.New("cannot prune corrupt evidence")
 		}
 		if m.ExpiresAt.After(now) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(s.root, entry.Name())); err != nil {
+		if err := os.Remove(path); err != nil {
 			return removed, err
 		}
 		removed++

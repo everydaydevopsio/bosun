@@ -47,3 +47,20 @@ func TestWorkerEvidencePreservesIdentityWithoutRawReview(t *testing.T) {
 		t.Fatalf("worker evidence incomplete: %+v, %v", got, err)
 	}
 }
+
+func TestWorkerEvidenceKeepsFailureStageWithoutReasonText(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "evidence")
+	summary := UsageSummary{RunID: "failed-job", Repo: "example/repo", Outcome: "failed",
+		FailureStage: "provider", StartedAt: time.Now().UTC()}
+	if err := writeWorkerEvidence(root, summary, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	s, err := evidence.OpenStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.Read(workerEvidenceReviewID(summary), summary.RunID)
+	if err != nil || m.Outcome != "failed" || m.FailureStage != "provider" {
+		t.Fatalf("failure provenance: %+v, %v", m, err)
+	}
+}

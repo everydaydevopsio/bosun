@@ -114,3 +114,47 @@ func TestRetentionOverrideAndExpiry(t *testing.T) {
 		t.Fatalf("expired manifest still available: %v", err)
 	}
 }
+
+func TestPruneRejectsUnknownFieldsInsteadOfDeletingEvidence(t *testing.T) {
+	s, err := OpenStore(filepath.Join(t.TempDir(), "evidence"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	m := example(now.Add(-2 * time.Hour))
+	m.ExpiresAt = now.Add(-time.Hour)
+	if err := s.Write(m); err != nil {
+		t.Fatal(err)
+	}
+	path, err := s.path(m.ReviewID, m.AttemptID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = []byte(strings.Replace(string(b), "\"digest_sha256\":", "\"unexpected\": true, \"digest_sha256\":", 1))
+	if err := os.WriteFile(path, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := s.PruneExpired(now); err == nil || count != 0 {
+		t.Fatalf("pruned evidence containing an unknown field: %d, %v", count, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("corrupt record deleted: %v", err)
+	}
+}
+
+func TestManifestRejectsUnsafeFailureStage(t *testing.T) {
+	m := example(time.Now().UTC())
+	m.Outcome = "failed"
+	m.FailureStage = "provider"
+	if err := m.Validate(); err != nil {
+		t.Fatalf("valid failure stage: %v", err)
+	}
+	m.FailureStage = "provider private transcript"
+	if err := m.Validate(); err == nil {
+		t.Fatal("free-text failure stage accepted")
+	}
+}

@@ -41,6 +41,7 @@ type Manifest struct {
 	Model          string       `json:"model"`
 	Effort         string       `json:"effort"`
 	Outcome        string       `json:"outcome"`
+	FailureStage   string       `json:"failure_stage,omitempty"`
 	FindingsStatus string       `json:"findings_status"`
 	CoverageDigest string       `json:"coverage_digest"`
 	UsageDigest    string       `json:"usage_digest"`
@@ -79,6 +80,9 @@ func (m Manifest) Validate() error {
 	case Unknown, "completed", "failed", "timed_out", "cancelled":
 	default:
 		return errors.New("invalid terminal outcome")
+	}
+	if m.FailureStage != "" && !safeIdentifier(m.FailureStage) {
+		return errors.New("invalid failure stage")
 	}
 	if m.FindingsStatus != Unknown && m.FindingsStatus != "reported" {
 		return errors.New("invalid findings status")

@@ -71,6 +71,7 @@ func persistOptionalEvidence(r *record) error {
 	}
 	var usage review.UsageSummary
 	if json.Unmarshal([]byte(r.Usage), &usage) == nil {
+		m.FailureStage = string(usage.FailureStage)
 		if usage.Usage.Model != nil {
 			m.Model = *usage.Usage.Model
 		} else if len(usage.Usage.ModelUsage) == 1 && usage.Usage.ModelUsage[0].Model != nil {
