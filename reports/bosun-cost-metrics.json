@@ -1,0 +1,312 @@
+{
+  "billing_basis": "API-equivalent reference scenario, not charged amount",
+  "cost_per_verified_remediated_defect_usd": null,
+  "notes": [
+    "Cached input is a subset of total input; reasoning output is a subset of output and is not charged twice.",
+    "Partial and missing usage are excluded from full-cost estimates; unknown model/billing mode prevent an actual spend estimate.",
+    "Local and hosted source populations are separate and may overlap; never add their totals as distinct reviews."
+  ],
+  "reference_api_price": {
+    "as_of": "2026-12-09",
+    "cached_input": 0.175,
+    "input": 1.75,
+    "model": "gpt-5.3-codex",
+    "output": 14.0,
+    "source": "https://developers.openai.com/api/docs/models/gpt-5.3-codex",
+    "unit": "USD per million tokens"
+  },
+  "reference_model_observed": false,
+  "repository_breakdown": "restricted export only; public hashes could identify private repositories",
+  "sample_valid_join": {
+    "api_equivalent_cost_per_joined_valid_finding_usd": 0.1853386818181818,
+    "api_equivalent_review_cost_usd": 8.154902,
+    "costable_review_count": 26,
+    "costable_valid_findings": 44,
+    "note": "Selected finding sample only; whole review cost counted once per review. Not population cost per valid defect."
+  },
+  "schema_version": 1,
+  "segments": {
+    "hosted-loki": {
+      "change_size": {
+        "unknown": {
+          "api_equivalent_usd_observed_rows": 44.45569975,
+          "attempts": 269,
+          "completed": 266,
+          "costable": 266
+        }
+      },
+      "effort": {
+        "auto": {
+          "api_equivalent_usd_observed_rows": 0,
+          "attempts": 1,
+          "completed": 0,
+          "costable": 0
+        },
+        "deep": {
+          "api_equivalent_usd_observed_rows": 18.84987825,
+          "attempts": 65,
+          "completed": 64,
+          "costable": 64
+        },
+        "standard": {
+          "api_equivalent_usd_observed_rows": 16.72484765,
+          "attempts": 135,
+          "completed": 134,
+          "costable": 134
+        },
+        "unknown": {
+          "api_equivalent_usd_observed_rows": 8.88097385,
+          "attempts": 68,
+          "completed": 68,
+          "costable": 68
+        }
+      },
+      "provider": {
+        "codex-bosun": {
+          "api_equivalent_usd_observed_rows": 44.45569975,
+          "attempts": 269,
+          "completed": 266,
+          "costable": 266
+        }
+      },
+      "version": {
+        "0.3.2": {
+          "api_equivalent_usd_observed_rows": 0.9676996,
+          "attempts": 6,
+          "completed": 6,
+          "costable": 6
+        },
+        "0.3.3": {
+          "api_equivalent_usd_observed_rows": 0.58582685,
+          "attempts": 5,
+          "completed": 5,
+          "costable": 5
+        },
+        "0.3.4": {
+          "api_equivalent_usd_observed_rows": 4.43135525,
+          "attempts": 34,
+          "completed": 34,
+          "costable": 34
+        },
+        "0.3.5": {
+          "api_equivalent_usd_observed_rows": 2.89609215,
+          "attempts": 23,
+          "completed": 23,
+          "costable": 23
+        },
+        "0.4.0": {
+          "api_equivalent_usd_observed_rows": 0.6353613,
+          "attempts": 6,
+          "completed": 6,
+          "costable": 6
+        },
+        "0.4.1": {
+          "api_equivalent_usd_observed_rows": 34.9393646,
+          "attempts": 195,
+          "completed": 192,
+          "costable": 192
+        }
+      }
+    },
+    "local": {
+      "change_size": {
+        "0-100": {
+          "api_equivalent_usd_observed_rows": 1.46006315,
+          "attempts": 19,
+          "completed": 19,
+          "costable": 19
+        },
+        "101-500": {
+          "api_equivalent_usd_observed_rows": 3.9637997,
+          "attempts": 26,
+          "completed": 26,
+          "costable": 26
+        },
+        "501-800": {
+          "api_equivalent_usd_observed_rows": 1.18493375,
+          "attempts": 6,
+          "completed": 6,
+          "costable": 6
+        },
+        "801+": {
+          "api_equivalent_usd_observed_rows": 9.20991785,
+          "attempts": 17,
+          "completed": 17,
+          "costable": 17
+        },
+        "unknown": {
+          "api_equivalent_usd_observed_rows": 0,
+          "attempts": 89,
+          "completed": 80,
+          "costable": 0
+        }
+      },
+      "effort": {
+        "deep": {
+          "api_equivalent_usd_observed_rows": 9.60220975,
+          "attempts": 21,
+          "completed": 19,
+          "costable": 19
+        },
+        "standard": {
+          "api_equivalent_usd_observed_rows": 6.2165047,
+          "attempts": 49,
+          "completed": 49,
+          "costable": 49
+        },
+        "unknown": {
+          "api_equivalent_usd_observed_rows": 0,
+          "attempts": 87,
+          "completed": 80,
+          "costable": 0
+        }
+      },
+      "provider": {
+        "codex-bosun": {
+          "api_equivalent_usd_observed_rows": 15.81871445,
+          "attempts": 157,
+          "completed": 148,
+          "costable": 68
+        }
+      },
+      "version": {
+        "0.4.1": {
+          "api_equivalent_usd_observed_rows": 6.97016355,
+          "attempts": 48,
+          "completed": 46,
+          "costable": 46
+        },
+        "0.4.3": {
+          "api_equivalent_usd_observed_rows": 8.8485509,
+          "attempts": 22,
+          "completed": 22,
+          "costable": 22
+        },
+        "unknown": {
+          "api_equivalent_usd_observed_rows": 0,
+          "attempts": 87,
+          "completed": 80,
+          "costable": 0
+        }
+      }
+    }
+  },
+  "sources": {
+    "hosted-loki": {
+      "actual_billed_usd": null,
+      "api_equivalent_cost_distribution": {
+        "mean": 0.16712669078947368,
+        "median": 0.136282125,
+        "n": 266,
+        "p95": 0.3140039
+      },
+      "api_equivalent_cost_per_costable_attempt": 0.16712669078947368,
+      "api_equivalent_cost_per_costable_completed": 0.16712669078947368,
+      "api_equivalent_total_usd_observed_rows": 44.45569975,
+      "attempts": 269,
+      "ci_cd_allocation_usd": null,
+      "completed_attempts": 266,
+      "costable_attempts": 266,
+      "costable_completed": 266,
+      "infrastructure_allocation_usd": null,
+      "journals_skipped_oversize": 0,
+      "subscription_allocation_usd": null,
+      "token_distributions_available_usage": {
+        "cached_input_tokens": {
+          "mean": 275313.0827067669,
+          "median": 188928.0,
+          "n": 266,
+          "p95": 560896
+        },
+        "input_tokens": {
+          "mean": 325887.492481203,
+          "median": 236159.5,
+          "n": 266,
+          "p95": 648882
+        },
+        "output_tokens": {
+          "mean": 2174.406015037594,
+          "median": 1511.0,
+          "n": 266,
+          "p95": 5213
+        },
+        "reasoning_output_tokens": {
+          "mean": 559.6503759398496,
+          "median": 155.0,
+          "n": 266,
+          "p95": 2857
+        }
+      },
+      "token_totals_available_usage": {
+        "cached_input_tokens": 73233280,
+        "input_tokens": 86686073,
+        "output_tokens": 578392,
+        "reasoning_output_tokens": 148867
+      },
+      "usage_status": {
+        "available": 266,
+        "missing": 2,
+        "partial": 1
+      }
+    },
+    "local": {
+      "actual_billed_usd": null,
+      "api_equivalent_cost_distribution": {
+        "mean": 0.23262815367647058,
+        "median": 0.15297414999999998,
+        "n": 68,
+        "p95": 0.7132418999999999
+      },
+      "api_equivalent_cost_per_costable_attempt": 0.23262815367647058,
+      "api_equivalent_cost_per_costable_completed": 0.23262815367647058,
+      "api_equivalent_total_usd_observed_rows": 15.81871445,
+      "attempts": 157,
+      "ci_cd_allocation_usd": null,
+      "completed_attempts": 148,
+      "costable_attempts": 68,
+      "costable_completed": 68,
+      "infrastructure_allocation_usd": null,
+      "journals_skipped_oversize": 0,
+      "subscription_allocation_usd": null,
+      "token_distributions_available_usage": {
+        "cached_input_tokens": {
+          "mean": 483939.76470588235,
+          "median": 234048.0,
+          "n": 68,
+          "p95": 1917184
+        },
+        "input_tokens": {
+          "mean": 542622.3970588235,
+          "median": 285036.0,
+          "n": 68,
+          "p95": 2049098
+        },
+        "output_tokens": {
+          "mean": 3231.720588235294,
+          "median": 1754.5,
+          "n": 68,
+          "p95": 9465
+        },
+        "reasoning_output_tokens": {
+          "mean": 1041.1176470588234,
+          "median": 161.5,
+          "n": 68,
+          "p95": 4694
+        }
+      },
+      "token_totals_available_usage": {
+        "cached_input_tokens": 32907904,
+        "input_tokens": 36898323,
+        "output_tokens": 219757,
+        "reasoning_output_tokens": 70796
+      },
+      "usage_status": {
+        "available": 68,
+        "missing": 88,
+        "partial": 1
+      }
+    }
+  },
+  "window_end": "2026-12-07T00:00:00Z",
+  "window_start": "2026-11-07T00:00:00Z"
+}

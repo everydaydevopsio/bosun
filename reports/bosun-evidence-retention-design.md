@@ -1,0 +1,23 @@
+# Versioned review evidence: Friday design decision
+
+**Planning policy, pending Mark's approval:** retain review metadata, findings, exact revision references, bounded coverage and usage for **365 days**; encrypted patches for uncommitted changes for **90 days**; raw provider transcripts **off by default**; explicit diagnostic transcripts for **seven days**; credentials and secrets **never**. The organization and installation set effective limits within an approved maximum. No production configuration changes are part of this document.
+
+## Why this is needed
+
+Terminal local cleanup removes snapshots and detached event journals after persisting state; hosted Jobs have a one-hour TTL. Seven of 157 local outcomes remain unknown, and 35 of 100 sampled finding claims could not be independently verified, often because exact review material expired. Current GitHub commit markers do not identify the attempt that published a result. Target **at least 95% of reviews reproducible 30 days after completion**, measured as `reviews with validated base/head or authorized patch, config/prompt/model, findings, coverage and terminal outcome / all review attempts in a frozen 30-day cohort`. Report missing components and source-specific denominators; a reachable Git commit alone is insufficient.
+
+## Evidence contract
+
+Each attempt writes an immutable versioned manifest with organization/installation and repository scope, random run and attempt IDs, admission/trigger/retry/supersession IDs, UTC lifecycle times, exact base/head/merge-base commits, dirty-worktree status, source digest, Bosun/worker version, effective review configuration, prompt version/hash, provider and exact model, credential **route category without secret material**, usage and provider cost status, terminal outcome/reason, publication IDs, stable finding IDs, and bounded file/command coverage plus output truncation signals. Canonical JSON, content digests and signed manifests detect tampering. A verifier checks every referenced object and states exactly what is missing.
+
+Committed code is reproduced from the authorized Git repository. If a revision becomes unreachable, record that state and preserve only an approved minimal encrypted change pack or Git bundle containing the exact base/head objects, subject to repository owner policy and 365-day metadata period. Avoid copying full repositories or source into normal telemetry. For dirty worktrees, encrypt a minimal patch and untracked-file manifest only when necessary; reject secret-bearing patches and mark the review nonreproducible rather than silently retaining them. Validate patch size, path safety and symlinks before write and again on read.
+
+Use private tenant-scoped storage, envelope encryption with rotation, narrowly scoped write and read roles, separate permission for exceptional patches/transcripts, access logs, and deletion receipts. A diagnostic transcript requires an explicit opt-in reason and automatic seven-day expiry; redact it before encryption and never include credentials. Secret detection combines known-token patterns, entropy checks, repository ignore rules and a human override process that can only **exclude** evidence, not allow secret storage. Apply lifecycle deletion to source, replicas, backups and derived indexes. Provide organization-level export/deletion controls and a privacy review before enabling long retention; log legal holds separately.
+
+## Capacity and cost model
+
+At an assumed 500 reviews/month and 256 KiB of metadata per review, 365 days retain roughly **1.5 GiB**. If 10% require a 1 MiB encrypted patch, 90 days add about **0.15 GiB**. Seven-day diagnostic transcripts are excluded because opt-in frequency and size are unknown. [DigitalOcean Spaces Standard pricing](https://docs.digitalocean.com/products/spaces/details/pricing/) lists $5/month including 250 GiB and $0.02/GiB-month above the allowance: this scenario fits within an existing suitable private Space's included volume; a dedicated Space is at least $5/month. Requests, egress, replicated copies, key management and operations are unmeasured. Recalculate using real event and patch-size distributions before provisioning.
+
+## Approval decisions
+
+Mark must approve the retention maxima and tenant overrides, storage region/provider and data controller, whether unreachable Git objects may be preserved, patch/transcript opt-in roles, key custody, privacy/deletion procedure, and production rollout. Stage read-only verification and a small nonproduction write trial before enabling the policy. Do not alter the existing 800-line review threshold as part of this work.
