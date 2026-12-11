@@ -56,6 +56,7 @@ func (w Worker) Run(ctx context.Context, cfg config.Config) (result error) {
 	ctx = context.WithValue(ctx, usageKey{}, meter)
 	credential := credentialMode(cfg.ReviewProvider)
 	providerStarted, metricsEmitted := false, false
+	var structuredEvidence, coverageEvidence string
 	// Validated below, before anything starts; recorded on every usage summary.
 	// An auto effort stays "auto" until the change is sized, so a review that
 	// fails before then does not claim a level it never ran at.
@@ -90,6 +91,11 @@ func (w Worker) Run(ctx context.Context, cfg config.Config) (result error) {
 		slog.Info("review usage", "event", UsageLogEvent, "metrics", summary)
 		encoded, _ := json.Marshal(summary)
 		reporter.Emit("usage", string(encoded))
+		if root := os.Getenv("BOSUN_EVIDENCE_DIR"); root != "" {
+			if err := writeWorkerEvidence(root, summary, structuredEvidence, coverageEvidence); err != nil {
+				slog.Error("persist review evidence", "run", summary.RunID, "error", sanitize(err.Error()))
+			}
+		}
 	}
 	defer emitUsage()
 	if os.Getenv("BOSUN_EVENTS") == "1" {
@@ -298,10 +304,14 @@ func (w Worker) Run(ctx context.Context, cfg config.Config) (result error) {
 		return fail(StageReview, err)
 	}
 	output = withoutMarker(output)
+	structuredEvidence = StructuredResult(output)
 	// Measured after the provider finished, from the same checkout it read.
 	// A failure here only makes the coverage say so; it never fails a review.
 	coverage := reviewCoverage(ctx, workspace, req.BaseSHA, local, meter)
 	coverage.Effort, coverage.EffortEscalation = effort, escalation
+	if payload, err := json.Marshal(coverage); err == nil {
+		coverageEvidence = sanitize(redact(string(payload), token))
+	}
 	if !local {
 		// A hosted review has no `review-result` to ask, so the measured
 		// coverage travels with the published review itself (#93).
@@ -352,13 +362,13 @@ func (w Worker) Run(ctx context.Context, cfg config.Config) (result error) {
 	}
 	if reporter != nil {
 		emitUsage()
-		if payload, err := json.Marshal(coverage); err == nil {
-			reporter.Emit("coverage", sanitize(redact(string(payload), token)))
+		if coverageEvidence != "" {
+			reporter.Emit("coverage", coverageEvidence)
 		}
 		// The structured half goes out before the result so a consumer that
 		// stops at the first terminal event still has the findings.
-		if structured := StructuredResult(output); structured != "" {
-			reporter.Emit("findings", structured)
+		if structuredEvidence != "" {
+			reporter.Emit("findings", structuredEvidence)
 		}
 		reporter.Emit("result", humanReview(output))
 		reporter.Emit("completed", "Review completed")

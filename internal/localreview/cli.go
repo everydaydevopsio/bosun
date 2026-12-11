@@ -104,8 +104,8 @@ func save(r *record) error {
 	if b, err := os.ReadFile(filepath.Join(d, r.Job+".json")); err == nil {
 		var previous record
 		if json.Unmarshal(b, &previous) == nil {
-			if !previous.Finished.IsZero() || (previous.LastSeq > r.LastSeq && r.Finished.IsZero()) {
-				return nil
+			if !previous.Finished.IsZero() || terminalRecordOutcome(previous.Outcome) || (previous.LastSeq > r.LastSeq && r.Finished.IsZero()) {
+				return persistOptionalEvidence(&previous)
 			}
 		}
 	}
@@ -125,7 +125,10 @@ func save(r *record) error {
 	if e = f.Close(); e != nil {
 		return e
 	}
-	return os.Rename(f.Name(), filepath.Join(d, r.Job+".json"))
+	if err := os.Rename(f.Name(), filepath.Join(d, r.Job+".json")); err != nil {
+		return err
+	}
+	return persistOptionalEvidence(r)
 }
 func load(job string) (record, error) {
 	var r record
