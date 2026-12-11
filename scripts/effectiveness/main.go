@@ -683,7 +683,7 @@ func extract(in, out, journalRoot string, start, end time.Time) error {
 func inGitWorktree(path string) bool {
 	for dir := filepath.Clean(path); ; dir = filepath.Dir(dir) {
 		marker := filepath.Join(dir, ".git")
-		if info, err := os.Lstat(marker); err == nil {
+		if info, err := os.Stat(marker); err == nil {
 			if info.IsDir() {
 				if _, err := os.Stat(filepath.Join(marker, "HEAD")); err == nil {
 					return true

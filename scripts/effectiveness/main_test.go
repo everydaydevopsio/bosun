@@ -42,6 +42,13 @@ func TestExtractRejectsNonPrivateOutputLocations(t *testing.T) {
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Fatalf("created rejected output: %v", err)
 	}
+	linked := t.TempDir()
+	if err := os.Symlink(marker, filepath.Join(linked, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	if !inGitWorktree(filepath.Join(linked, "restricted")) {
+		t.Fatal("missed symlinked Git worktree marker")
+	}
 }
 
 func TestWriteRowPropagatesStorageFailure(t *testing.T) {
