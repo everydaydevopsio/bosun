@@ -17,6 +17,8 @@ import statistics
 from datetime import datetime, timezone
 
 from utc_window import bounds, includes, instant
+from private_output import private_dir
+from evidence_fields import attempt_key, reviewable_lines
 
 
 PRICE = {"model": "gpt-5.3-codex", "as_of": "2026-12-09", "unit": "USD per million tokens",
@@ -97,7 +99,7 @@ def local_rows(state_dir, journal_root, start, end):
             summary = {}
         if not isinstance(summary, dict):
             summary = {}
-        run_key = (summary.get("run_id") + "/" + summary.get("pod_uid", "")) if summary.get("run_id") else state.get("Job")
+        run_key = attempt_key(summary, state.get("Job"))
         if not run_key:
             continue
         try:
@@ -106,8 +108,7 @@ def local_rows(state_dir, journal_root, start, end):
             coverage = {}
         if not isinstance(coverage, dict):
             coverage = {}
-        diff = (coverage.get("diff") or {}).get("reviewable") or {}
-        lines = (diff.get("additions", 0) + diff.get("deletions", 0)) if diff else None
+        lines = reviewable_lines(coverage)
         # Match the extractor: a usage envelope describes the worker, but a
         # durable state/journal terminal event decides the attempt outcome.
         outcome = state.get("Outcome") or terminal_outcome or "unknown"
@@ -274,9 +275,7 @@ def main():
     args = p.parse_args()
     if not args.journal_root.is_absolute() or args.journal_root == Path("/"):
         p.error("journal root must be an absolute directory other than root")
-    args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if args.out.stat().st_mode & 0o077:
-        p.error("output directory must be private (0700)")
+    private_dir(args.out)
     verify_hosted_window(args.hosted_usage, args.start, args.end)
     rows = local_rows(args.state_dir, args.journal_root, args.start, args.end) + hosted_rows(args.hosted_usage)
     sample = [json.loads(line) for line in (args.sample_dir / "finding-adjudication.jsonl").read_text().splitlines()]

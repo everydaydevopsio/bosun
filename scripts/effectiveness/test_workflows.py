@@ -3,6 +3,9 @@
 import hashlib
 import io
 import json
+import os
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,6 +28,19 @@ def digest(path):
 
 
 class EvaluationWorkflowTest(unittest.TestCase):
+    def test_reproduction_guide_expands_private_output_paths(self):
+        guide = (Path(__file__).parents[2] / "docs" / "effectiveness-evaluation.md").read_text()
+        self.assertNotIn(chr(92) + chr(34), guide)
+        expressions = re.findall(r'"\$\{BOSUN_EVAL_ROOT\}/[A-Za-z0-9_./-]+"', guide)
+        self.assertGreaterEqual(len(expressions), 18)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {**os.environ, "BOSUN_EVAL_ROOT": str(root)}
+            for expression in expressions:
+                expanded = subprocess.check_output(["bash", "-c", f"printf '%s' {expression}"],
+                                                   env=env, text=True)
+                self.assertTrue(Path(expanded).is_relative_to(root), expression)
+
     def test_sampler_skips_malformed_duplicate_and_journal_rows(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -195,6 +211,20 @@ class EvaluationWorkflowTest(unittest.TestCase):
                 "blind_ledger_digest_sha256": digest(results / "blind-review-results.jsonl")}}))
             verified, _ = verify_quality.verify(sample, results, baseline)
             self.assertTrue(verified["blind_ledger_digest_verified"])
+            with patch.object(sys, "argv", ["friday_decisions", "--sample-dir", str(sample),
+                                            "--quality-dir", str(results), "--baseline", str(baseline),
+                                            "--out", str(root / "queue")]):
+                friday_decisions.main()
+            self.assertEqual(len((root / "queue" / "human-decision-queue.jsonl").read_text().splitlines()), 28)
+            original_finding = (results / "findings-adjudication-results.jsonl").read_bytes()
+            (results / "findings-adjudication-results.jsonl").write_bytes(original_finding + b"\n")
+            with patch.object(sys, "argv", ["friday_decisions", "--sample-dir", str(sample),
+                                            "--quality-dir", str(results), "--baseline", str(baseline),
+                                            "--out", str(root / "tampered-queue")]):
+                with self.assertRaisesRegex(ValueError, "finding ledger digest mismatch"):
+                    friday_decisions.main()
+            self.assertFalse((root / "tampered-queue").exists())
+            (results / "findings-adjudication-results.jsonl").write_bytes(original_finding)
             write_jsonl(results / "blind-review-results.jsonl", blind_results[:-1])
             with self.assertRaisesRegex(ValueError, "blind results digest mismatch"):
                 verify_quality.verify(sample, results, baseline)

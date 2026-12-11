@@ -11,6 +11,8 @@ import json
 import os
 from pathlib import Path
 
+from private_output import private_dir
+
 
 def load_jsonl(path):
     return [json.loads(line) for line in path.read_text().splitlines() if line]
@@ -155,13 +157,12 @@ def main():
     p.add_argument("--baseline", type=Path, help="published digest reference for a source ledger without its own blind digest")
     p.add_argument("--out", required=True, type=Path)
     args = p.parse_args()
-    args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if args.out.stat().st_mode & 0o077:
-        p.error("output directory must be private (0700)")
+    private_dir(args.out)
     summary, queue = verify(args.sample_dir, args.result_dir, args.baseline)
     private_write(args.out / "quality-verification.jsonl", [summary])
     private_write(args.out / "quality-decision-queue.jsonl", queue)
-    print(json.dumps({"finding_sample": summary["finding_sample"], "precision": round(summary["adjudicated_precision"], 4),
+    precision = summary["adjudicated_precision"]
+    print(json.dumps({"finding_sample": summary["finding_sample"], "precision": round(precision, 4) if precision is not None else None,
                       "human_findings": summary["human_decisions"], "candidate_misses": summary["candidate_missed_defects"],
                       "queue_items": len(queue), "phase_order_proven": summary["phase_order_proven"]}))
 

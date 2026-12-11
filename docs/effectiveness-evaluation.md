@@ -7,11 +7,11 @@ The [evaluation plan](../plans/plan-one-week-effectiveness-evaluation.md) covers
 Run the extractor on each authorized machine with Go installed. Use a restricted directory outside the checkout for the output:
 
 ```bash
-mkdir -m 700 -p \"${BOSUN_EVAL_ROOT}/effectiveness-2026-12-07\"
+mkdir -m 700 -p "${BOSUN_EVAL_ROOT}/effectiveness-2026-12-07"
 go run ./scripts/effectiveness \
   --start 2026-11-07 --end 2026-12-07 \
   --journal-root "$HOME/.local/share/bosun/repos" \
-  --out \"${BOSUN_EVAL_ROOT}/effectiveness-2026-12-07\"
+  --out "${BOSUN_EVAL_ROOT}/effectiveness-2026-12-07"
 ```
 
 `--state-dir` defaults to `BOSUN_STATE_DIR`, then `$XDG_STATE_HOME/bosun`, then `~/.local/state/bosun`. `--journal-root` is optional and must be an absolute trusted snapshot directory; the example is the Linux default. For a custom `BOSUN_REPOS_DIR`, `$XDG_DATA_HOME/bosun/repos`, or macOS installation, supply the actual authorized snapshot root. The tool reads `*.json` state records recursively and only matching detached journals directly inside that root. It writes `bosun-review-runs.jsonl`, `bosun-findings.jsonl`, `bosun-metrics.json`, and `source-manifest.json`. The window is inclusive at the start and exclusive at the end. It requires a private output directory (mode `0700`) and creates files with mode `0600`. Do not place raw state, journals, provider transcripts, credentials, or unsanitized GitHub API responses in the repository or Drive.
@@ -52,7 +52,7 @@ Generate the stratified finding and blinded clean-review inputs from the same au
 python3 scripts/effectiveness/quality_sample.py \
   --state-dir "$HOME/.local/state/bosun" \
   --journal-root "$HOME/.local/share/bosun/repos" \
-  --out \"${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08\"
+  --out "${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08"
 ```
 
 The fixed seed is `bosun-eval-2026-12-08-v1`. The script round-robins deterministic hash-ranked strata by provider, severity and change size for findings, and provider and change size for clean reviews. The current restricted output contains 100 of 185 finding claims and 20 of 76 clean reviews. `finding-adjudication.jsonl` has claim text and evidence references; `blind-review-candidates.jsonl` now contains repository and revision inputs without Bosun output or state/snapshot pointers; a separate restricted `blind-source-map.jsonl` holds those pointers and has its own manifest digest. The frozen 8 December blind file predated that separation and contained source pointers, so phase isolation cannot be proven if the evaluator had access to that filesystem. A clean-only sample also implies its label; blind assessment means Bosun findings were withheld. `sample-manifest.jsonl` records the seed, strata and SHA-256 digests of both frozen samples so a later source-state change is detectable. Give Claude only the neutral file for the blind pass, then reveal the separate manifest after independent review. The files contain private repository details; transfer them only through authorized restricted storage. Do not put these files in the checkout, Drive or PR.
@@ -64,10 +64,10 @@ gh api -X GET search/issues \
   -f q='org:everydaydevopsio is:pr created:<2026-11-07 updated:2026-11-07..2026-12-06' \
   -f per_page=100 --paginate \
   --jq '.items[] | [.repository_url,.number,.created_at,.updated_at] | @tsv' \
-  > \"${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08/older-pr-candidates.tsv\"
+  > "${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08/older-pr-candidates.tsv"
 python3 scripts/effectiveness/github_heads.py \
-  --candidates \"${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08/older-pr-candidates.tsv\" \
-  --out \"${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08/older-pr-heads.jsonl\"
+  --candidates "${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08/older-pr-candidates.tsv" \
+  --out "${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08/older-pr-heads.jsonl"
 ```
 
 Its result is a candidate screen: a commit date in the window is evidence of a possible new head, but commit date does not establish push time or automatic review eligibility. The GitHub PR commits endpoint caps results at 250; `commits_truncated=true` marks a possibly incomplete candidate. On 8 December it screened 193 older updated PRs and identified eight with in-window commit dates; all eight had a Bosun review submission. Do not use this screen as the eligible-head denominator.
@@ -80,10 +80,10 @@ Keep all commands' outputs under private `0700` directories and do not commit th
 
 ```bash
 python3 scripts/effectiveness/verify_quality.py \
-  --sample-dir \"${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08\" \
-  --result-dir \"${BOSUN_EVAL_ROOT}/eval-wednesday-2026-12-09\" \
+  --sample-dir "${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08" \
+  --result-dir "${BOSUN_EVAL_ROOT}/eval-wednesday-2026-12-09" \
   --baseline reports/bosun-weekly-metrics-baseline.json \
-  --out \"${BOSUN_EVAL_ROOT}/eval-verified-recheck-2026-12-11\"
+  --out "${BOSUN_EVAL_ROOT}/eval-verified-recheck-2026-12-11"
 ```
 
 This checks frozen sample and result digests, including the blind-results digest from the published baseline because the original quality-metrics file omitted it, plus one-to-one IDs, exact revisions, severity and ledger arithmetic. It writes `quality-decision-queue.jsonl`, a restricted 25-item intermediate queue: 17 findings flagged by Claude and eight candidate misses. It cannot prove blind-phase access isolation, the correctness of judgments, or the source report's disputed sample-to-claim mapping.
@@ -91,11 +91,12 @@ This checks frozen sample and result digests, including the blind-results digest
 Build the authoritative **28-item human decision queue** separately. This adds three disputed release-workflow verdicts and deduplicates all decision identities. Use a different private output directory so the two queues and manifests cannot overwrite one another:
 
 ```bash
-mkdir -m 700 -p \"${BOSUN_EVAL_ROOT}/eval-friday-2026-12-10\"
+mkdir -m 700 -p "${BOSUN_EVAL_ROOT}/eval-friday-2026-12-10"
 python3 scripts/effectiveness/friday_decisions.py \
-  --sample-dir \"${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08\" \
-  --quality-dir \"${BOSUN_EVAL_ROOT}/eval-wednesday-2026-12-09\" \
-  --out \"${BOSUN_EVAL_ROOT}/eval-friday-2026-12-10\"
+  --sample-dir "${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08" \
+  --quality-dir "${BOSUN_EVAL_ROOT}/eval-wednesday-2026-12-09" \
+  --baseline reports/bosun-weekly-metrics-baseline.json \
+  --out "${BOSUN_EVAL_ROOT}/eval-friday-2026-12-10"
 ```
 
 The authoritative files are `human-decision-queue.jsonl` and `human-decision-queue.md` in that directory. They contain private repository details and provisional Claude assessments, not human verdicts. The source report's seven-item appendix is incomplete; use the regenerated 28-item queue for human adjudication.
@@ -107,14 +108,14 @@ kubectl --context "<authorized-context>" -n "<observability-namespace>" port-for
 python3 scripts/effectiveness/loki_usage.py \
   --loki-url http://127.0.0.1:33100 \
   --start-ns 1794009600000000000 --end-ns 1796601600000000000 \
-  --out \"${BOSUN_EVAL_ROOT}/eval-economics-2026-12-09\"
+  --out "${BOSUN_EVAL_ROOT}/eval-economics-2026-12-09"
 python3 scripts/effectiveness/analyze_costs.py \
   --state-dir "$HOME/.local/state/bosun" \
   --journal-root "$HOME/.local/share/bosun/repos" \
-  --hosted-usage \"${BOSUN_EVAL_ROOT}/eval-economics-2026-12-09/hosted-usage-events.jsonl\" \
-  --sample-dir \"${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08\" \
-  --quality-dir \"${BOSUN_EVAL_ROOT}/eval-wednesday-2026-12-09\" \
-  --out \"${BOSUN_EVAL_ROOT}/eval-economics-2026-12-09\" \
+  --hosted-usage "${BOSUN_EVAL_ROOT}/eval-economics-2026-12-09/hosted-usage-events.jsonl" \
+  --sample-dir "${BOSUN_EVAL_ROOT}/effectiveness-2026-12-08" \
+  --quality-dir "${BOSUN_EVAL_ROOT}/eval-wednesday-2026-12-09" \
+  --out "${BOSUN_EVAL_ROOT}/eval-economics-2026-12-09" \
   --public-out reports/bosun-cost-metrics.json
 ```
 

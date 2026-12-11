@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from utc_window import bounds, includes, instant
+from private_output import private_dir
+from evidence_fields import attempt_key, reviewable_lines
 
 
 def rank(seed, item):
@@ -78,9 +80,7 @@ def main():
     args = parser.parse_args()
     if args.journal_root and (not args.journal_root.is_absolute() or args.journal_root == Path("/")):
         parser.error("journal root must be an absolute directory other than root")
-    args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if args.out.stat().st_mode & 0o077:
-        parser.error("output directory must be private (0700)")
+    private_dir(args.out)
     findings, clean = [], []
     chosen = {}
     lower, upper = bounds(args.start, args.end)
@@ -110,8 +110,7 @@ def main():
                             terminal_time = event.get("time")
         outcome = state.get("Outcome") or terminal_outcome
         usage = parse_object(state.get("Usage") or journal.get("usage"))
-        run_id, pod_uid = usage.get("run_id"), usage.get("pod_uid", "")
-        key = (run_id + "/" + pod_uid) if isinstance(run_id, str) and run_id and isinstance(pod_uid, str) else state.get("Job")
+        key = attempt_key(usage, state.get("Job"))
         if not key:
             continue
         finished = instant(state.get("Finished"))
@@ -131,8 +130,7 @@ def main():
                 chosen[key] = (candidate_rank, [], None)
             continue
         coverage = parse_object(state.get("Coverage") or journal.get("coverage"))
-        reviewable = (coverage.get("diff") or {}).get("reviewable") or {}
-        lines = reviewable.get("additions", 0) + reviewable.get("deletions", 0) if reviewable else None
+        lines = reviewable_lines(coverage)
         common = {
             "repository": state.get("Repo"), "reviewed_revision": state.get("ReviewedSHA"),
             "base_revision": state.get("BaseSHA"), "merge_base_revision": state.get("MergeBase"),

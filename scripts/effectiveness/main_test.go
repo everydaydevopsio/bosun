@@ -20,6 +20,30 @@ type shortWriter struct{}
 
 func (shortWriter) Write([]byte) (int, error) { return 1, nil }
 
+func TestExtractRejectsNonPrivateOutputLocations(t *testing.T) {
+	start, end := window(t)
+	for _, out := range []string{"relative-output", string(filepath.Separator)} {
+		if err := extract(t.TempDir(), out, "", start, end); err == nil {
+			t.Fatalf("accepted output %q", out)
+		}
+	}
+	root := t.TempDir()
+	marker := filepath.Join(root, ".git")
+	if err := os.Mkdir(marker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(marker, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(root, "restricted")
+	if err := extract(t.TempDir(), out, "", start, end); err == nil {
+		t.Fatal("accepted output inside Git worktree")
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("created rejected output: %v", err)
+	}
+}
+
 func TestWriteRowPropagatesStorageFailure(t *testing.T) {
 	if err := writeRow(failedWriter{}, map[string]string{"id": "one"}); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("expected write failure, got %v", err)
@@ -31,22 +55,26 @@ func TestWriteRowPropagatesStorageFailure(t *testing.T) {
 
 func TestFailedFindingsStayOutOfCompletedRatesAndUsageBucketsReconcile(t *testing.T) {
 	state, out := t.TempDir(), t.TempDir()
-	if err := os.Chmod(out, 0700); err != nil {
+	if err := os.Chmod(out, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	records := map[string]map[string]any{
-		"failed": {"Job": "failed", "Started": "2026-11-10T00:00:00Z", "Outcome": "failed",
+		"failed": {
+			"Job": "failed", "Started": "2026-11-10T00:00:00Z", "Outcome": "failed",
 			"Structured": `{"schema_version":1,"findings":[{"id":"F1","severity":"high"}]}`,
-			"Usage":      `{"schema_version":1,"usage":{"status":"available","input_tokens":1,"output_tokens":1},"provider_started":false}`},
-		"completed": {"Job": "completed", "Started": "2026-11-10T00:00:00Z", "Outcome": "completed",
-			"Structured": `{"schema_version":1,"findings":[]}`},
+			"Usage":      `{"schema_version":1,"usage":{"status":"available","input_tokens":1,"output_tokens":1},"provider_started":false}`,
+		},
+		"completed": {
+			"Job": "completed", "Started": "2026-11-10T00:00:00Z", "Outcome": "completed",
+			"Structured": `{"schema_version":1,"findings":[]}`,
+		},
 	}
 	for name, value := range records {
 		b, err := json.Marshal(value)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(state, name+".json"), b, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(state, name+".json"), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -74,10 +102,10 @@ func TestFailedFindingsStayOutOfCompletedRatesAndUsageBucketsReconcile(t *testin
 
 func TestVerifyOutputDetectsCorruption(t *testing.T) {
 	state, out := t.TempDir(), t.TempDir()
-	if err := os.Chmod(out, 0700); err != nil {
+	if err := os.Chmod(out, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(state, "one.json"), []byte(`{"Job":"one","Started":"2026-11-10T00:00:00Z","Outcome":"completed"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(state, "one.json"), []byte(`{"Job":"one","Started":"2026-11-10T00:00:00Z","Outcome":"completed"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	start, end := window(t)
@@ -87,7 +115,7 @@ func TestVerifyOutputDetectsCorruption(t *testing.T) {
 	if err := verifyOutput(out); err != nil {
 		t.Fatalf("valid extraction failed verification: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(out, "bosun-review-runs.jsonl"), []byte("truncated\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(out, "bosun-review-runs.jsonl"), []byte("truncated\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := verifyOutput(out); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
@@ -117,17 +145,19 @@ func TestReadJournalReportsOversizeEvidence(t *testing.T) {
 
 func TestRepeatedJournalUsageAndZeroStateFinishSelectFirstDuplicate(t *testing.T) {
 	state, out, journals := t.TempDir(), t.TempDir(), t.TempDir()
-	if err := os.Chmod(out, 0700); err != nil {
+	if err := os.Chmod(out, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"a", "z"} {
 		snapshot := filepath.Join(journals, name)
-		b, err := json.Marshal(map[string]any{"Job": name, "Started": "2026-11-10T00:00:00Z",
-			"Outcome": "completed", "Finished": "0001-01-01T00:00:00Z", "Snapshot": snapshot})
+		b, err := json.Marshal(map[string]any{
+			"Job": name, "Started": "2026-11-10T00:00:00Z",
+			"Outcome": "completed", "Finished": "0001-01-01T00:00:00Z", "Snapshot": snapshot,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(state, name+".json"), b, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(state, name+".json"), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		input := 10
@@ -146,7 +176,7 @@ func TestRepeatedJournalUsageAndZeroStateFinishSelectFirstDuplicate(t *testing.T
 			}
 			journal = append(journal, append(line, '\n')...)
 		}
-		if err := os.WriteFile(snapshot+".events", journal, 0600); err != nil {
+		if err := os.WriteFile(snapshot+".events", journal, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -169,7 +199,7 @@ func TestRepeatedJournalUsageAndZeroStateFinishSelectFirstDuplicate(t *testing.T
 
 func TestExtractionPreservesMissingnessAndRedactsReviewContent(t *testing.T) {
 	state, out := t.TempDir(), t.TempDir()
-	if err := os.Chmod(out, 0700); err != nil {
+	if err := os.Chmod(out, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	journalRoot := t.TempDir()
@@ -179,7 +209,7 @@ func TestExtractionPreservesMissingnessAndRedactsReviewContent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(state, name+".json"), b, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(state, name+".json"), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -197,7 +227,7 @@ func TestExtractionPreservesMissingnessAndRedactsReviewContent(t *testing.T) {
 	journal := `{"bosun_event":1,"run":"four","seq":1,"type":"usage","message":"{\"schema_version\":1,\"run_id\":\"four\",\"provider_started\":true,\"usage\":{\"status\":\"available\"}}"}` + "\n" +
 		`{"bosun_event":1,"run":"four","seq":2,"type":"findings","message":"{\"schema_version\":1,\"findings\":[]}"}` + "\n" +
 		`{"bosun_event":1,"run":"four","seq":3,"type":"completed","time":"2026-11-08T00:01:00Z","message":"sensitive review text"}` + "\n"
-	if err := os.WriteFile(filepath.Join(journalRoot, "snapshot-four.events"), []byte(journal), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(journalRoot, "snapshot-four.events"), []byte(journal), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	start, end := window(t)
@@ -274,7 +304,7 @@ func TestPercentileUsesNearestRank(t *testing.T) {
 
 func TestExtractionReconcilesDuplicatesUnknownsAndMalformedTelemetry(t *testing.T) {
 	state, out := t.TempDir(), t.TempDir()
-	if err := os.Chmod(out, 0700); err != nil {
+	if err := os.Chmod(out, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	write := func(name string, value map[string]any) {
@@ -283,7 +313,7 @@ func TestExtractionReconcilesDuplicatesUnknownsAndMalformedTelemetry(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(state, name+".json"), b, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(state, name+".json"), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -318,17 +348,19 @@ func TestExtractionReconcilesDuplicatesUnknownsAndMalformedTelemetry(t *testing.
 
 func TestExtractionPrefersTerminalDuplicateOverEarlierUnknown(t *testing.T) {
 	state, out := t.TempDir(), t.TempDir()
-	if err := os.Chmod(out, 0700); err != nil {
+	if err := os.Chmod(out, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for name, outcome := range map[string]string{"a-unknown": "", "z-completed": "completed"} {
-		s := map[string]any{"Job": name, "Started": "2026-11-10T00:00:00Z", "Outcome": outcome,
-			"Usage": `{"schema_version":1,"run_id":"same","pod_uid":"pod"}`}
+		s := map[string]any{
+			"Job": name, "Started": "2026-11-10T00:00:00Z", "Outcome": outcome,
+			"Usage": `{"schema_version":1,"run_id":"same","pod_uid":"pod"}`,
+		}
 		b, err := json.Marshal(s)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(state, name+".json"), b, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(state, name+".json"), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -351,18 +383,20 @@ func TestExtractionPrefersTerminalDuplicateOverEarlierUnknown(t *testing.T) {
 
 func TestExtractionRecoversUsageWithoutReplacingStateOutcome(t *testing.T) {
 	state, out, root := t.TempDir(), t.TempDir(), t.TempDir()
-	if err := os.Chmod(out, 0700); err != nil {
+	if err := os.Chmod(out, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := filepath.Join(root, "review")
-	s := map[string]any{"Job": "review", "Started": "2026-11-10T00:00:00Z", "Outcome": "completed",
-		"Snapshot": snapshot}
+	s := map[string]any{
+		"Job": "review", "Started": "2026-11-10T00:00:00Z", "Outcome": "completed",
+		"Snapshot": snapshot,
+	}
 	b, _ := json.Marshal(s)
-	if err := os.WriteFile(filepath.Join(state, "review.json"), b, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(state, "review.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	event := `{"bosun_event":1,"run":"review","seq":1,"type":"usage","message":"{\"schema_version\":1,\"run_id\":\"review\",\"provider_started\":true,\"usage\":{\"status\":\"available\",\"input_tokens\":10,\"output_tokens\":2}}"}`
-	if err := os.WriteFile(snapshot+".events", []byte(event+"\n"), 0600); err != nil {
+	if err := os.WriteFile(snapshot+".events", []byte(event+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	start, end := window(t)
@@ -384,7 +418,7 @@ func TestExtractionRecoversUsageWithoutReplacingStateOutcome(t *testing.T) {
 
 func TestExtractionRefusesPublicOutputDirectory(t *testing.T) {
 	state, out := t.TempDir(), t.TempDir()
-	if err := os.Chmod(out, 0755); err != nil {
+	if err := os.Chmod(out, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	start, end := window(t)
@@ -395,11 +429,11 @@ func TestExtractionRefusesPublicOutputDirectory(t *testing.T) {
 
 func TestExtractionFailurePreservesPriorOutput(t *testing.T) {
 	out := t.TempDir()
-	if err := os.Chmod(out, 0700); err != nil {
+	if err := os.Chmod(out, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	prior := filepath.Join(out, "bosun-review-runs.jsonl")
-	if err := os.WriteFile(prior, []byte("previous run\n"), 0600); err != nil {
+	if err := os.WriteFile(prior, []byte("previous run\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	start, end := window(t)
@@ -415,7 +449,7 @@ func TestExtractionFailurePreservesPriorOutput(t *testing.T) {
 func TestReadJournalRejectsSnapshotOutsideTrustedRoot(t *testing.T) {
 	trusted, other := t.TempDir(), t.TempDir()
 	snapshot := filepath.Join(other, "review")
-	if err := os.WriteFile(snapshot+".events", []byte(`{"bosun_event":1,"run":"job","seq":1,"type":"completed"}`), 0600); err != nil {
+	if err := os.WriteFile(snapshot+".events", []byte(`{"bosun_event":1,"run":"job","seq":1,"type":"completed"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := readJournal(trusted, snapshot, "job"); got.Outcome != "" || len(got.Raw) != 0 {

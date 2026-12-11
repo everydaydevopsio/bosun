@@ -9,6 +9,9 @@ import json
 import os
 from pathlib import Path
 
+from private_output import private_dir
+from verify_quality import verify
+
 
 RELEASE_IDS = {
     ("cf9eb572809f5782a3ab", "F1"): {
@@ -107,11 +110,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--sample-dir", type=Path, required=True)
     p.add_argument("--quality-dir", type=Path, required=True)
+    p.add_argument("--baseline", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
-    args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if args.out.is_symlink() or args.out.stat().st_mode & 0o077:
-        p.error("output directory must be private (0700)")
+    verify(args.sample_dir, args.quality_dir, args.baseline)
+    private_dir(args.out)
     rows = build(args.sample_dir, args.quality_dir)
     write_private(args.out / "human-decision-queue.jsonl", "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
     markdown = ["# Bosun Friday human adjudication queue", "", "28 distinct decisions: 17 flagged findings, eight candidate misses and three disputed release verdicts.",

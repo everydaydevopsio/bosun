@@ -2,15 +2,47 @@ import unittest
 import tempfile
 import json
 import hashlib
+import contextlib
+import io
+import sys
 from pathlib import Path
+from unittest.mock import patch
 
 from analyze_costs import PRICE, cost, hosted_rows, local_rows, public_summary, summarize
 from friday_decisions import write_private
 from verify_quality import unique_map, verify
 from utc_window import bounds, includes
+from evidence_fields import attempt_key, reviewable_lines
+from private_output import private_dir
+import verify_quality
 
 
 class CostSemanticsTest(unittest.TestCase):
+    def test_nanosecond_utc_window_timestamps(self):
+        lower, upper = bounds("2026-11-07", "2026-12-07")
+        self.assertTrue(includes("2026-11-07T00:00:00.123456789Z", lower, upper))
+        self.assertTrue(includes("2026-11-06T20:00:00.123456789-04:00", lower, upper))
+        self.assertFalse(includes("2026-11-06T19:59:59.999999999-04:00", lower, upper))
+
+    def test_optional_identity_and_coverage_fields_match_extractor(self):
+        self.assertEqual(attempt_key({"run_id": "r", "pod_uid": "p"}, "job"), "r/p")
+        self.assertEqual(attempt_key({"run_id": "r", "pod_uid": None}, "job"), "job")
+        self.assertEqual(attempt_key({"run_id": 5, "pod_uid": "p"}, "job"), "job")
+        self.assertIsNone(reviewable_lines({"diff": {"reviewable": {}}}))
+        self.assertEqual(reviewable_lines({"schema_version": 1, "diff": {"reviewable": {}}}), 0)
+        self.assertIsNone(reviewable_lines({"schema_version": 1, "diff": {"reviewable": {"additions": "bad"}}}))
+
+    def test_private_output_rejects_relative_and_git_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "absolute"):
+                private_dir(Path("relative"))
+            (root / ".git").mkdir()
+            (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+            with self.assertRaisesRegex(ValueError, "Git worktree"):
+                private_dir(root / "out")
+            self.assertFalse((root / "out").exists())
+
     def test_null_usage_status_is_counted_as_missing_and_json_safe(self):
         row = {"api_equivalent_usd": None, "outcome": "unknown", "summary": {"usage": {"status": None}}}
         summary = summarize([row])
@@ -107,7 +139,7 @@ class CostSemanticsTest(unittest.TestCase):
             (state / "review.json").write_text(json.dumps({"Job": "review", "Started": "2026-11-10T00:00:00Z",
                                                              "Outcome": "completed", "Snapshot": str(snapshot)}))
             event = {"bosun_event": 1, "run": "review", "seq": 1, "type": "coverage",
-                     "message": json.dumps({"diff": {"reviewable": {"additions": 600, "deletions": 1}}})}
+                     "message": json.dumps({"schema_version": 1, "diff": {"reviewable": {"additions": 600, "deletions": 1}}})}
             (journal_root / "review.events").write_text(json.dumps(event) + "\n")
             rows = local_rows(state, journal_root, "2026-11-07", "2026-12-07")
             self.assertEqual(rows[0]["change_size"], "501-800")
@@ -212,6 +244,12 @@ class QualityIdentityTest(unittest.TestCase):
                               "invalid_findings": 0, "uncertain_findings": 1, "unverifiable_findings": 0}}))
             summary, _ = verify(sample, results)
             self.assertIsNone(summary["adjudicated_precision"])
+            output = root / "private-output"
+            with patch.object(sys, "argv", ["verify_quality", "--sample-dir", str(sample),
+                                             "--result-dir", str(results), "--out", str(output)]):
+                with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                    verify_quality.main()
+            self.assertIsNone(json.loads(stdout.getvalue())["precision"])
 
     def test_duplicate_sample_identity_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "duplicate identity"):

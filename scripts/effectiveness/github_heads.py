@@ -12,6 +12,8 @@ import os
 from pathlib import Path
 import subprocess
 
+from private_output import private_file_parent
+
 
 def api(path):
     result = subprocess.run(["gh", "api", "--paginate", path], capture_output=True, text=True, check=True)
@@ -53,8 +55,7 @@ def main():
     p.add_argument("--start", default="2026-11-07T00:00:00Z")
     p.add_argument("--end", default="2026-12-07T00:00:00Z")
     args = p.parse_args()
-    if args.out.parent.stat().st_mode & 0o077:
-        p.error("output parent must be private")
+    private_file_parent(args.out)
     candidates = [line.rstrip("\n").split("\t") for line in args.candidates.read_text().splitlines()]
     results, errors = [], []
     with ThreadPoolExecutor(max_workers=8) as pool:

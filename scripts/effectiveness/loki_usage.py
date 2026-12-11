@@ -10,6 +10,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+
+from private_output import private_dir
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -60,9 +62,7 @@ def main():
     args = p.parse_args()
     if args.start_ns >= args.end_ns or args.page_limit < 1 or args.page_limit > 5000 or args.max_pages < 1:
         p.error("invalid query bounds")
-    args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if args.out.stat().st_mode & 0o077:
-        p.error("output directory must be private (0700)")
+    private_dir(args.out)
     start, rows, pages, seen = args.start_ns, [], 0, set()
     while start < args.end_ns and pages < args.max_pages:
         page, raw_count, last_timestamp = fetch_page(args.loki_url, start, args.end_ns, args.page_limit)

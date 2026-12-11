@@ -176,6 +176,7 @@ func fraction(n, d int) *float64 {
 	v := float64(n) / float64(d)
 	return &v
 }
+
 func percentile(values []float64, p float64) *float64 {
 	if len(values) == 0 {
 		return nil
@@ -190,6 +191,7 @@ func percentile(values []float64, p float64) *float64 {
 	v := values[i]
 	return &v
 }
+
 func stateDir() string {
 	if p := os.Getenv("BOSUN_STATE_DIR"); p != "" {
 		return p
@@ -255,12 +257,13 @@ func readJournal(root, snapshot, job string) journalEvidence {
 	}
 	return result
 }
+
 func writeJSON(path string, data any) error {
 	b, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(b, '\n'), 0600)
+	return os.WriteFile(path, append(b, '\n'), 0o600)
 }
 
 func writeRow(w io.Writer, data any) error {
@@ -296,7 +299,7 @@ func fileSHA256(path string) (string, error) {
 // after every data file and its digest have been produced.
 func verifyOutput(out string) error {
 	info, err := os.Lstat(out)
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("--out must be a private directory (mode 0700)")
 	}
 	b, err := os.ReadFile(filepath.Join(out, "source-manifest.json"))
@@ -386,10 +389,17 @@ func main() {
 // extract keeps the read-only reconciliation in-process so its branches can be
 // exercised by tests and included in the Go coverage profile.
 func extract(in, out, journalRoot string, start, end time.Time) error {
-	if err := os.MkdirAll(out, 0700); err != nil {
+	if !filepath.IsAbs(out) || filepath.Clean(out) == string(filepath.Separator) || inGitWorktree(out) {
+		return fmt.Errorf("--out must be an absolute private directory outside a Git worktree")
+	}
+	if err := os.MkdirAll(out, 0o700); err != nil {
 		return err
 	}
-	if info, err := os.Lstat(out); err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+	resolved, err := filepath.EvalSymlinks(out)
+	if err != nil || inGitWorktree(resolved) {
+		return fmt.Errorf("--out must be outside a Git worktree")
+	}
+	if info, err := os.Lstat(out); err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("--out must be a private directory (mode 0700)")
 	}
 	pendingDir, err := os.MkdirTemp(out, ".extract-")
@@ -397,12 +407,12 @@ func extract(in, out, journalRoot string, start, end time.Time) error {
 		return err
 	}
 	defer os.RemoveAll(pendingDir)
-	runs, err := os.OpenFile(filepath.Join(pendingDir, "bosun-review-runs.jsonl"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	runs, err := os.OpenFile(filepath.Join(pendingDir, "bosun-review-runs.jsonl"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer runs.Close()
-	findings, err := os.OpenFile(filepath.Join(pendingDir, "bosun-findings.jsonl"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	findings, err := os.OpenFile(filepath.Join(pendingDir, "bosun-findings.jsonl"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -454,8 +464,10 @@ func extract(in, out, journalRoot string, start, end time.Time) error {
 		if u.RunID != "" {
 			key = u.RunID + "/" + u.PodUID
 		}
-		candidates = append(candidates, candidate{name: d.Name(), key: key, raw: b, state: s, journal: recovered,
-			outcome: outcome, source: outcomeSource, finished: finished})
+		candidates = append(candidates, candidate{
+			name: d.Name(), key: key, raw: b, state: s, journal: recovered,
+			outcome: outcome, source: outcomeSource, finished: finished,
+		})
 		return nil
 	})
 	if err != nil {
@@ -666,4 +678,24 @@ func extract(in, out, journalRoot string, start, end time.Time) error {
 	}
 	fmt.Printf("Included %d local runs; metrics written to restricted output.\n", m.Included)
 	return nil
+}
+
+func inGitWorktree(path string) bool {
+	for dir := filepath.Clean(path); ; dir = filepath.Dir(dir) {
+		marker := filepath.Join(dir, ".git")
+		if info, err := os.Lstat(marker); err == nil {
+			if info.IsDir() {
+				if _, err := os.Stat(filepath.Join(marker, "HEAD")); err == nil {
+					return true
+				}
+			} else if info.Mode().IsRegular() {
+				if data, err := os.ReadFile(marker); err == nil && strings.HasPrefix(string(data), "gitdir:") {
+					return true
+				}
+			}
+		}
+		if dir == filepath.Dir(dir) {
+			return false
+		}
+	}
 }
