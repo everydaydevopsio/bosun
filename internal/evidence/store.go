@@ -51,15 +51,27 @@ func ResolveRetention(organization, installation Retention) (Retention, error) {
 
 type Store struct{ root string }
 
+// ManifestStore is the backend contract for versioned, tenant-scoped review
+// evidence. The local atomic store is the standalone default. An optional
+// remote implementation can satisfy this interface without adding an AWS
+// dependency to local installations.
+type ManifestStore interface {
+	Read(reviewID, attemptID string) (Manifest, error)
+	Write(Manifest) error
+	PruneExpired(now time.Time) (int, error)
+}
+
+var _ ManifestStore = (*Store)(nil)
+
 func OpenStore(root string) (*Store, error) {
 	if !filepath.IsAbs(root) || filepath.Clean(root) == string(filepath.Separator) {
 		return nil, errors.New("evidence store requires a private absolute directory")
 	}
-	if err := os.MkdirAll(root, 0700); err != nil {
+	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
 	info, err := os.Lstat(root)
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
 		return nil, errors.New("evidence store must be a private directory (0700)")
 	}
 	return &Store{root: root}, nil
@@ -82,7 +94,7 @@ func (s *Store) Read(reviewID, attemptID string) (Manifest, error) {
 	if err != nil {
 		return m, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 1<<20 {
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() > 1<<20 {
 		return m, errors.New("unsafe evidence file")
 	}
 	b, err := os.ReadFile(path)
@@ -115,7 +127,7 @@ func (s *Store) Write(m Manifest) error {
 	if err != nil {
 		return err
 	}
-	lock, err := os.OpenFile(filepath.Join(s.root, ".lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := os.OpenFile(filepath.Join(s.root, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
@@ -192,7 +204,7 @@ func sameOrEnriched(before, after string) bool {
 // PruneExpired deletes only valid manifests in this private store. Corrupt
 // records require explicit investigation rather than silent destruction.
 func (s *Store) PruneExpired(now time.Time) (int, error) {
-	lock, err := os.OpenFile(filepath.Join(s.root, ".lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := os.OpenFile(filepath.Join(s.root, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return 0, err
 	}
@@ -214,7 +226,7 @@ func (s *Store) PruneExpired(now time.Time) (int, error) {
 			return removed, errors.New("cannot prune unsafe evidence entry")
 		}
 		info, err := entry.Info()
-		if err != nil || info.Size() > 1<<20 || info.Mode().Perm()&0077 != 0 {
+		if err != nil || info.Size() > 1<<20 || info.Mode().Perm()&0o077 != 0 {
 			return removed, errors.New("cannot prune unsafe evidence file")
 		}
 		path := filepath.Join(s.root, entry.Name())
