@@ -4,6 +4,7 @@ Active and in-flight implementation plans. Each plan graduates to an ADR under `
 
 | Plan | Status |
 | --- | --- |
+| [plan-durable-review-evidence.md](plan-durable-review-evidence.md) | Draft Week 1 foundation; production retention approval and acceptance criteria pending |
 | [plan-single-review-surface.md](plan-single-review-surface.md) | Implemented; live verification pending |
 | [plan-review-summary-comment.md](plan-review-summary-comment.md) | Superseded by plan-single-review-surface |
 | [plan-deadline-termination-report.md](plan-deadline-termination-report.md) | In progress |
