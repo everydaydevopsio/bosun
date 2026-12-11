@@ -43,6 +43,9 @@ type readRecord struct {
 	Opened     []string   `json:"opened"`
 	Diffed     []pathDiff `json:"diffed"`
 	Truncated  bool       `json:"truncated"`
+	// OutputTruncated is set only when the provider adapter observed explicit
+	// truncation of a delivered tool result. Absence is not proof of delivery.
+	OutputTruncated bool `json:"output_truncated,omitempty"`
 }
 
 // pathDiff is one `git diff <range> -- <paths>` the reviewer ran. Its paths
@@ -103,14 +106,23 @@ type ReadCoverage struct {
 	Commands int    `json:"commands"`
 	// FullDiffViewed means a command printing the whole diff ran. A provider
 	// may truncate long output, so it is not proof every hunk was seen.
-	FullDiffViewed         bool     `json:"full_diff_viewed"`
+	FullDiffViewed bool `json:"full_diff_viewed"`
+	// WholeDiffRequested names the verified command observation explicitly;
+	// FullDiffViewed remains for older consumers of the version-1 schema.
+	WholeDiffRequested     bool     `json:"whole_diff_requested"`
 	ChangedFiles           int      `json:"changed_files"`
 	ChangedFilesOpened     int      `json:"changed_files_opened"`
 	ChangedFilesDiffed     int      `json:"changed_files_diffed"`
 	ChangedFilesUnexamined int      `json:"changed_files_unexamined"`
 	UnexaminedPaths        []string `json:"unexamined_paths,omitempty"`
+	OpenedChangedPaths     []string `json:"opened_changed_paths,omitempty"`
+	DiffedChangedPaths     []string `json:"diffed_changed_paths,omitempty"`
+	PathListsTruncated     bool     `json:"path_lists_truncated,omitempty"`
 	ContextFilesOpened     int      `json:"context_files_opened"`
 	Truncated              bool     `json:"truncated,omitempty"`
+	// OutputDelivery is "truncated" only when an adapter observed it. It is
+	// otherwise "unknown"; command execution does not prove delivered output.
+	OutputDelivery string `json:"output_delivery"`
 }
 
 type changedFile struct {
@@ -458,7 +470,11 @@ func buildCoverage(diff *DiffStats, diffErr error, reads *readRecord) Coverage {
 	}
 	r := &ReadCoverage{
 		Source: reads.Source, Method: reads.Method, Commands: reads.Commands,
-		FullDiffViewed: reads.FullDiff, Truncated: reads.Truncated,
+		FullDiffViewed: reads.FullDiff, WholeDiffRequested: reads.FullDiff,
+		Truncated: reads.Truncated, OutputDelivery: "unknown",
+	}
+	if reads.OutputTruncated {
+		r.OutputDelivery = "truncated"
 	}
 	c.Reads = r
 	opened := setOf(reads.Opened)
@@ -487,12 +503,24 @@ func buildCoverage(diff *DiffStats, diffErr error, reads *readRecord) Coverage {
 		switch {
 		case opened[f.path]:
 			r.ChangedFilesOpened++
+			if len(r.OpenedChangedPaths) < pathListLimit {
+				r.OpenedChangedPaths = append(r.OpenedChangedPaths, f.path)
+			} else {
+				r.PathListsTruncated = true
+			}
 		case !f.untracked && diffedBy(diffed, f.path):
 			r.ChangedFilesDiffed++
+			if len(r.DiffedChangedPaths) < pathListLimit {
+				r.DiffedChangedPaths = append(r.DiffedChangedPaths, f.path)
+			} else {
+				r.PathListsTruncated = true
+			}
 		default:
 			r.ChangedFilesUnexamined++
 			if len(r.UnexaminedPaths) < pathListLimit {
 				r.UnexaminedPaths = append(r.UnexaminedPaths, f.path)
+			} else {
+				r.PathListsTruncated = true
 			}
 		}
 	}
@@ -502,7 +530,21 @@ func buildCoverage(diff *DiffStats, diffErr error, reads *readRecord) Coverage {
 		}
 	}
 	sort.Strings(r.UnexaminedPaths)
+	sort.Strings(r.OpenedChangedPaths)
+	sort.Strings(r.DiffedChangedPaths)
 	return c
+}
+
+// ExaminationStatus is a lower-bound telemetry category, never a claim that
+// the model understood a file or received every byte of command output.
+func ExaminationStatus(c Coverage) string {
+	if c.Reads == nil || c.Diff == nil {
+		return "unknown"
+	}
+	if c.Reads.Truncated || c.Reads.OutputDelivery == "truncated" || c.Reads.ChangedFilesUnexamined > 0 {
+		return "partial"
+	}
+	return "file-commands-observed"
 }
 
 // diffedBy reports whether a path's diff was requested, by its own name or by

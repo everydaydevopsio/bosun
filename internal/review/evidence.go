@@ -52,7 +52,7 @@ func writeWorkerEvidence(root string, summary UsageSummary, structured, coverage
 		PromptVersion: evidence.Unknown, ConfigDigest: evidence.Unknown,
 		Provider: summary.Provider, Model: evidence.Unknown, Effort: summary.Effort,
 		Outcome: summary.Outcome, FailureStage: string(summary.FailureStage), FindingsStatus: evidence.Unknown,
-		CoverageDigest: workerEvidenceDigest(coverage), UsageDigest: evidence.Unknown,
+		CoverageDigest: workerEvidenceDigest(coverage), ExaminationStatus: evidence.Unknown, UsageDigest: evidence.Unknown,
 		RecordedAt: started, ExpiresAt: started.Add(evidence.DefaultRetention().Metadata)}
 	if m.Provider == "" {
 		m.Provider = evidence.Unknown
@@ -73,6 +73,10 @@ func writeWorkerEvidence(root string, summary UsageSummary, structured, coverage
 	}
 	if usageJSON, err := json.Marshal(summary); err == nil {
 		m.UsageDigest = workerEvidenceDigest(string(usageJSON))
+	}
+	var measured Coverage
+	if json.Unmarshal([]byte(coverage), &measured) == nil && measured.SchemaVersion == CoverageSchemaVersion {
+		m.ExaminationStatus = ExaminationStatus(measured)
 	}
 	var result Result
 	if json.Unmarshal([]byte(structured), &result) == nil && result.SchemaVersion == 1 {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,7 +31,7 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 
 func writeTree(t *testing.T, path, body string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	writeTestFile(t, path, body)
@@ -118,8 +119,10 @@ func TestCoverageJoinsReadsWithTheDiff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reads := &readRecord{Source: "codex", Method: "command_parsing", Commands: 4,
-		Opened: []string{"src/app.ts", "README.md", "docs/a.md"}, Diffed: []pathDiff{{Range: "x", Paths: []string{"package-lock.json"}}}}
+	reads := &readRecord{
+		Source: "codex", Method: "command_parsing", Commands: 4,
+		Opened: []string{"src/app.ts", "README.md", "docs/a.md"}, Diffed: []pathDiff{{Range: "x", Paths: []string{"package-lock.json"}}},
+	}
 	c := buildCoverage(stats, nil, reads)
 	r := c.Reads
 	if r == nil || c.Diff == nil {
@@ -133,6 +136,34 @@ func TestCoverageJoinsReadsWithTheDiff(t *testing.T) {
 	}
 	if !strings.Contains(c.Footer(), "1 of 2 changed files opened") {
 		t.Fatalf("footer = %q", c.Footer())
+	}
+}
+
+func TestExaminationEvidenceAcrossCommandsAndTruncation(t *testing.T) {
+	stats := &DiffStats{changed: []changedFile{{path: "deploy/app.yaml"}, {path: "infra/main.tf"}, {path: "cmd/main.go"}}}
+	reads := &readRecord{
+		Source: "claude", Method: "tool_calls", Commands: 3,
+		FullDiff: true, Opened: []string{"deploy/app.yaml"},
+		Diffed: []pathDiff{{Range: "base...HEAD", Paths: []string{"infra"}, verified: true}},
+	}
+	c := buildCoverage(stats, nil, reads)
+	if !c.Reads.WholeDiffRequested || !c.Reads.FullDiffViewed || c.Reads.OutputDelivery != "unknown" ||
+		c.Reads.ChangedFilesOpened != 1 || c.Reads.ChangedFilesDiffed != 1 ||
+		strings.Join(c.Reads.UnexaminedPaths, ",") != "cmd/main.go" || ExaminationStatus(c) != "partial" {
+		t.Fatalf("incomplete examination = %+v", c.Reads)
+	}
+	reads.Opened = append(reads.Opened, "cmd/main.go")
+	c = buildCoverage(stats, nil, reads)
+	if ExaminationStatus(c) != "file-commands-observed" {
+		t.Fatalf("multi-command examination = %+v", c.Reads)
+	}
+	reads.OutputTruncated = true
+	c = buildCoverage(stats, nil, reads)
+	if c.Reads.OutputDelivery != "truncated" || ExaminationStatus(c) != "partial" {
+		t.Fatalf("truncated output = %+v", c.Reads)
+	}
+	if ExaminationStatus(buildCoverage(stats, nil, nil)) != "unknown" {
+		t.Fatal("missing read evidence must remain unknown")
 	}
 }
 
@@ -230,6 +261,42 @@ func TestBinaryFilesAreNotCountedAsUnexamined(t *testing.T) {
 	}
 }
 
+func TestRenamedFileRequiresExaminationAtNewPath(t *testing.T) {
+	dir, base := coverageRepo(t)
+	gitRun(t, dir, "mv", "src/app.ts", "src/renamed.ts")
+	gitRun(t, dir, "commit", "-q", "-m", "rename source")
+	stats, err := diffStats(context.Background(), dir, base, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coverage := buildCoverage(stats, nil, &readRecord{
+		Source: "claude", Method: "tool_calls",
+		Opened: []string{"src/app.ts", "src/util.ts"},
+	})
+	if got := strings.Join(coverage.Reads.UnexaminedPaths, ","); got != "src/renamed.ts" {
+		t.Fatalf("old-path read must not credit renamed source: %q", got)
+	}
+	coverage = buildCoverage(stats, nil, &readRecord{
+		Source: "claude", Method: "tool_calls",
+		Opened: []string{"src/renamed.ts", "src/util.ts"},
+	})
+	if coverage.Reads.ChangedFilesUnexamined != 0 {
+		t.Fatalf("new-path examination = %+v", coverage.Reads)
+	}
+}
+
+func TestLargeChangeBoundsReportedPathListWithoutLosingCounts(t *testing.T) {
+	stats := &DiffStats{}
+	for i := 0; i < pathListLimit+25; i++ {
+		stats.changed = append(stats.changed, changedFile{path: fmt.Sprintf("src/file-%03d.go", i)})
+	}
+	coverage := buildCoverage(stats, nil, &readRecord{Source: "claude", Method: "tool_calls"})
+	if coverage.Reads.ChangedFilesUnexamined != pathListLimit+25 ||
+		len(coverage.Reads.UnexaminedPaths) != pathListLimit || !coverage.Reads.PathListsTruncated {
+		t.Fatalf("large change evidence = %+v", coverage.Reads)
+	}
+}
+
 // F3: sizing a working tree must not run code the checkout configures. The
 // reviewer ran in that checkout with write access just before.
 func TestWorkingTreeSizingRunsNoRepositoryCode(t *testing.T) {
@@ -237,7 +304,7 @@ func TestWorkingTreeSizingRunsNoRepositoryCode(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	hook := filepath.Join(t.TempDir(), "hook.sh")
 	writeTree(t, hook, "#!/bin/sh\ntouch "+marker+"\n")
-	if err := os.Chmod(hook, 0700); err != nil {
+	if err := os.Chmod(hook, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	gitRun(t, dir, "config", "core.fsmonitor", hook)
@@ -364,8 +431,10 @@ func TestPathDiffsAreCreditedOnlyThroughAVerifiedRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reads := &readRecord{Source: "codex", Method: "command_parsing",
-		Diffed: []pathDiff{{Range: "HEAD", Paths: []string{"src/app.ts"}}, {Range: base + "...HEAD", Paths: []string{"src/util.ts"}}}}
+	reads := &readRecord{
+		Source: "codex", Method: "command_parsing",
+		Diffed: []pathDiff{{Range: "HEAD", Paths: []string{"src/app.ts"}}, {Range: base + "...HEAD", Paths: []string{"src/util.ts"}}},
+	}
 	verifyReads(context.Background(), dir, stats, reads)
 	c := buildCoverage(stats, nil, reads)
 	if r := c.Reads; r.ChangedFilesDiffed != 1 || strings.Join(r.UnexaminedPaths, ",") != "src/app.ts" {
@@ -383,8 +452,10 @@ func TestDirtyWorkingTreeNeedsAWorkingTreeDiff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reads := &readRecord{Source: "claude", Method: "tool_calls", DiffRanges: []string{base + "...HEAD"},
-		Diffed: []pathDiff{{Range: base + "...HEAD", Paths: []string{"src/app.ts"}}, {Range: base, Paths: []string{"src/util.ts"}}}}
+	reads := &readRecord{
+		Source: "claude", Method: "tool_calls", DiffRanges: []string{base + "...HEAD"},
+		Diffed: []pathDiff{{Range: base + "...HEAD", Paths: []string{"src/app.ts"}}, {Range: base, Paths: []string{"src/util.ts"}}},
+	}
 	verifyReads(context.Background(), dir, stats, reads)
 	if reads.FullDiff || reads.Diffed[0].verified || !reads.Diffed[1].verified {
 		t.Fatalf("reads = %+v", reads)

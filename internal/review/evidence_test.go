@@ -18,7 +18,8 @@ func TestWorkerEvidencePreservesIdentityWithoutRawReview(t *testing.T) {
 		Provider: "claude-bosun", Effort: "deep", Outcome: "completed",
 		StartedAt: time.Now().UTC(), Usage: ProviderUsage{TokenUsage: TokenUsage{Model: &model}}}
 	structured := `{"schema_version":1,"findings":[{"id":"F1","severity":"high","body":"private source content"}]}`
-	if err := writeWorkerEvidence(root, summary, structured, `{"reads":{"full_diff_viewed":true}}`); err != nil {
+	coverage := `{"schema_version":1,"diff":{"merge_base":"unknown"},"reads":{"changed_files":2,"changed_files_unexamined":1,"unexamined_paths":["one.go"]}}`
+	if err := writeWorkerEvidence(root, summary, structured, coverage); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(root)
@@ -43,7 +44,7 @@ func TestWorkerEvidencePreservesIdentityWithoutRawReview(t *testing.T) {
 	}
 	key := workerEvidenceReviewID(summary)
 	got, err := s.Read(key, "job-1")
-	if err != nil || got.Outcome != "completed" || got.Model != model || got.FindingsStatus != "reported" || len(got.Findings) != 1 {
+	if err != nil || got.Outcome != "completed" || got.Model != model || got.FindingsStatus != "reported" || len(got.Findings) != 1 || got.ExaminationStatus != "partial" {
 		t.Fatalf("worker evidence incomplete: %+v, %v", got, err)
 	}
 }
