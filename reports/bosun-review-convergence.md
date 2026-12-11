@@ -33,6 +33,10 @@ The sixth examined the rewritten head `7b5de5d8d95e7d34e4da6ffdb1c2e413949d1074`
 
 Across six rounds there are **48 reviewer claims** and **$9.4882916 in provider-reported estimates**; actual billed cost and billing route remain unverified. The additional findings after the history rewrite demonstrate that the lower claim count through round four was not convergence. Most later claims could reasonably have been found during a cross-language invariant and runnable-guide check before the relevant paid pass. The escaped-quote regression specifically arose from the prior correction. Neither its correction nor other corrected findings are independently verified on the new head yet.
 
+## Seventh attempted pass: provider failure
+
+With a specific seventh-pass authorization, detached Job `review-bosun-eval-one-week-2026-12-ab2a8e3034` targeted `095e7d9f06af20635fce389679b31598afb2dcd3` against the same base. It failed at the provider stage on 11 December after 75.0 seconds (40.9 worker seconds). The provider process exited with `UNKNOWN_EXIT`; a headless provider check had passed, but the Job did not produce a machine-readable review. `findings_reported=false` and an empty finding array **do not mean a clean review**. Partial telemetry names `claude-opus-5-5`, 105,190 input tokens (63,166 cached; 42,018 cache-write), 2,268 output tokens and a $0.2681072 provider estimate. Actual billing remains unknown. Six completed passes plus this failed attempt total $9.7563988 in provider estimates. No retry was submitted. The exact-head independent review gate remains open.
+
 ## Why convergence failed
 
 1. **The target changed between rounds.** Each correction moved the head. The exact-head review requirement could not be satisfied by a review of the preceding SHA. `fc64366` changed documentation after the fourth review, even though it added no executable behavior.
