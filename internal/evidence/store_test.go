@@ -158,3 +158,38 @@ func TestManifestRejectsUnsafeFailureStage(t *testing.T) {
 		t.Fatal("free-text failure stage accepted")
 	}
 }
+
+func TestUnknownAttemptAllowsOnlyMonotonicEnrichment(t *testing.T) {
+	s, err := OpenStore(filepath.Join(t.TempDir(), "evidence"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := example(time.Now().UTC().Truncate(time.Second))
+	if err := s.Write(m); err != nil {
+		t.Fatal(err)
+	}
+	enriched := m
+	enriched.Model = "claude-opus"
+	if err := s.Write(enriched); err != nil {
+		t.Fatalf("unknown attempt enrichment failed: %v", err)
+	}
+	contradiction := enriched
+	contradiction.Provider = "codex-bosun"
+	contradiction.Outcome = "completed"
+	if err := s.Write(contradiction); err == nil {
+		t.Fatal("provider identity drift accepted during terminal transition")
+	}
+	contradiction = enriched
+	contradiction.Model = "other-model"
+	if err := s.Write(contradiction); err == nil {
+		t.Fatal("model identity drift accepted")
+	}
+	enriched.Outcome = "failed"
+	enriched.FailureStage = "provider"
+	if err := s.Write(enriched); err != nil {
+		t.Fatalf("terminal enrichment failed: %v", err)
+	}
+	if err := s.Write(enriched); err != nil {
+		t.Fatalf("duplicate terminal write failed: %v", err)
+	}
+}

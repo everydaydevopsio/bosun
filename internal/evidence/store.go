@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -128,7 +129,7 @@ func (s *Store) Write(m Manifest) error {
 		if prior.DigestSHA256 == m.DigestSHA256 {
 			return nil
 		}
-		if prior.Outcome != Unknown || m.Outcome == Unknown || prior.BaseRevision != m.BaseRevision || prior.HeadRevision != m.HeadRevision {
+		if !compatibleEnrichment(prior, m) {
 			return errors.New("conflicting evidence for review attempt")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -163,6 +164,29 @@ func (s *Store) Write(m Manifest) error {
 	}
 	defer dir.Close()
 	return dir.Sync()
+}
+
+func compatibleEnrichment(prior, next Manifest) bool {
+	if prior.Outcome != Unknown || prior.BaseRevision != next.BaseRevision || prior.HeadRevision != next.HeadRevision ||
+		prior.Provider != next.Provider || prior.Effort != next.Effort || prior.PromptVersion != next.PromptVersion ||
+		prior.ConfigDigest != next.ConfigDigest || !prior.RecordedAt.Equal(next.RecordedAt) || !prior.ExpiresAt.Equal(next.ExpiresAt) {
+		return false
+	}
+	if !sameOrEnriched(prior.Model, next.Model) || !sameOrEnriched(prior.CoverageDigest, next.CoverageDigest) ||
+		!sameOrEnriched(prior.UsageDigest, next.UsageDigest) || !sameOrEnriched(prior.FindingsStatus, next.FindingsStatus) {
+		return false
+	}
+	if prior.FailureStage != "" && prior.FailureStage != next.FailureStage {
+		return false
+	}
+	if prior.FindingsStatus == "reported" && !reflect.DeepEqual(prior.Findings, next.Findings) {
+		return false
+	}
+	return true
+}
+
+func sameOrEnriched(before, after string) bool {
+	return before == after || before == Unknown && after != ""
 }
 
 // PruneExpired deletes only valid manifests in this private store. Corrupt
