@@ -64,7 +64,7 @@ func persistOptionalEvidence(r *record) error {
 		PromptVersion: evidence.Unknown, ConfigDigest: evidence.Unknown,
 		Provider: r.Provider, Model: evidence.Unknown, Effort: evidence.Unknown,
 		Outcome: r.Outcome, FindingsStatus: evidence.Unknown,
-		CoverageDigest: evidenceDigest(r.Coverage), UsageDigest: evidenceDigest(r.Usage),
+		CoverageDigest: evidenceDigest(r.Coverage), ExaminationStatus: evidence.Unknown, UsageDigest: evidenceDigest(r.Usage),
 		RecordedAt: started, ExpiresAt: started.Add(policy.Metadata)}
 	if !terminalRecordOutcome(m.Outcome) {
 		m.Outcome = evidence.Unknown
@@ -83,6 +83,10 @@ func persistOptionalEvidence(r *record) error {
 	}
 	if m.Provider == "" {
 		m.Provider = evidence.Unknown
+	}
+	var measured review.Coverage
+	if json.Unmarshal([]byte(r.Coverage), &measured) == nil && measured.SchemaVersion == review.CoverageSchemaVersion {
+		m.ExaminationStatus = review.ExaminationStatus(measured)
 	}
 	var structured review.Result
 	if json.Unmarshal([]byte(r.Structured), &structured) == nil && structured.SchemaVersion == 1 {

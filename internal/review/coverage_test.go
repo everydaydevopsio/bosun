@@ -136,6 +136,32 @@ func TestCoverageJoinsReadsWithTheDiff(t *testing.T) {
 	}
 }
 
+func TestExaminationEvidenceAcrossCommandsAndTruncation(t *testing.T) {
+	stats := &DiffStats{changed: []changedFile{{path: "deploy/app.yaml"}, {path: "infra/main.tf"}, {path: "cmd/main.go"}}}
+	reads := &readRecord{Source: "claude", Method: "tool_calls", Commands: 3,
+		FullDiff: true, Opened: []string{"deploy/app.yaml"},
+		Diffed: []pathDiff{{Range: "base...HEAD", Paths: []string{"infra"}, verified: true}}}
+	c := buildCoverage(stats, nil, reads)
+	if !c.Reads.WholeDiffRequested || !c.Reads.FullDiffViewed || c.Reads.OutputDelivery != "unknown" ||
+		c.Reads.ChangedFilesOpened != 1 || c.Reads.ChangedFilesDiffed != 1 ||
+		strings.Join(c.Reads.UnexaminedPaths, ",") != "cmd/main.go" || ExaminationStatus(c) != "partial" {
+		t.Fatalf("incomplete examination = %+v", c.Reads)
+	}
+	reads.Opened = append(reads.Opened, "cmd/main.go")
+	c = buildCoverage(stats, nil, reads)
+	if ExaminationStatus(c) != "file-commands-observed" {
+		t.Fatalf("multi-command examination = %+v", c.Reads)
+	}
+	reads.OutputTruncated = true
+	c = buildCoverage(stats, nil, reads)
+	if c.Reads.OutputDelivery != "truncated" || ExaminationStatus(c) != "partial" {
+		t.Fatalf("truncated output = %+v", c.Reads)
+	}
+	if ExaminationStatus(buildCoverage(stats, nil, nil)) != "unknown" {
+		t.Fatal("missing read evidence must remain unknown")
+	}
+}
+
 func TestCoverageSaysWhatIsMissingInsteadOfGuessing(t *testing.T) {
 	c := buildCoverage(nil, os.ErrNotExist, nil)
 	if c.Diff != nil || c.Reads != nil || c.DiffNote == "" || c.ReadsNote == "" {

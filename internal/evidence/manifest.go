@@ -30,25 +30,27 @@ type FindingRef struct {
 // Manifest is the durable, tenant-scoped evidence contract. Unknown values
 // are explicit; a missing value must never be guessed from a moved branch.
 type Manifest struct {
-	SchemaVersion  int          `json:"schema_version"`
-	ReviewID       string       `json:"review_id"`
-	AttemptID      string       `json:"attempt_id"`
-	BaseRevision   string       `json:"base_revision"`
-	HeadRevision   string       `json:"head_revision"`
-	PromptVersion  string       `json:"prompt_version"`
-	ConfigDigest   string       `json:"config_digest"`
-	Provider       string       `json:"provider"`
-	Model          string       `json:"model"`
-	Effort         string       `json:"effort"`
-	Outcome        string       `json:"outcome"`
-	FailureStage   string       `json:"failure_stage,omitempty"`
-	FindingsStatus string       `json:"findings_status"`
-	CoverageDigest string       `json:"coverage_digest"`
-	UsageDigest    string       `json:"usage_digest"`
-	Findings       []FindingRef `json:"findings"`
-	RecordedAt     time.Time    `json:"recorded_at"`
-	ExpiresAt      time.Time    `json:"expires_at"`
-	DigestSHA256   string       `json:"digest_sha256"`
+	SchemaVersion  int    `json:"schema_version"`
+	ReviewID       string `json:"review_id"`
+	AttemptID      string `json:"attempt_id"`
+	BaseRevision   string `json:"base_revision"`
+	HeadRevision   string `json:"head_revision"`
+	PromptVersion  string `json:"prompt_version"`
+	ConfigDigest   string `json:"config_digest"`
+	Provider       string `json:"provider"`
+	Model          string `json:"model"`
+	Effort         string `json:"effort"`
+	Outcome        string `json:"outcome"`
+	FailureStage   string `json:"failure_stage,omitempty"`
+	FindingsStatus string `json:"findings_status"`
+	CoverageDigest string `json:"coverage_digest"`
+	// ExaminationStatus is a telemetry lower bound, not a comprehension claim.
+	ExaminationStatus string       `json:"examination_status,omitempty"`
+	UsageDigest       string       `json:"usage_digest"`
+	Findings          []FindingRef `json:"findings"`
+	RecordedAt        time.Time    `json:"recorded_at"`
+	ExpiresAt         time.Time    `json:"expires_at"`
+	DigestSHA256      string       `json:"digest_sha256"`
 }
 
 func safeIdentifier(value string) bool {
@@ -66,6 +68,11 @@ func (m Manifest) Validate() error {
 	if !(m.CoverageDigest == Unknown || digestPattern.MatchString(m.CoverageDigest)) ||
 		!(m.UsageDigest == Unknown || digestPattern.MatchString(m.UsageDigest)) {
 		return errors.New("invalid evidence digest")
+	}
+	switch m.ExaminationStatus {
+	case "", Unknown, "partial", "file-commands-observed":
+	default:
+		return errors.New("invalid examination status")
 	}
 	for _, value := range []string{m.PromptVersion, m.Provider, m.Effort} {
 		if !safeIdentifier(value) {

@@ -86,6 +86,24 @@ func TestStoreRejectsTamperingSecretsAndUnsafeAccess(t *testing.T) {
 	}
 }
 
+func TestManifestExaminationStatusValidationAndLegacyCompatibility(t *testing.T) {
+	m := example(time.Now().UTC())
+	if err := m.Seal(); err != nil {
+		t.Fatalf("legacy manifest without examination status: %v", err)
+	}
+	if err := m.Verify(); err != nil {
+		t.Fatalf("legacy manifest verification: %v", err)
+	}
+	m.ExaminationStatus = "file-commands-observed"
+	if err := m.Seal(); err != nil {
+		t.Fatalf("observed status: %v", err)
+	}
+	m.ExaminationStatus = "model-comprehended"
+	if err := m.Validate(); err == nil {
+		t.Fatal("unsupported comprehension claim accepted")
+	}
+}
+
 func TestRetentionOverrideAndExpiry(t *testing.T) {
 	policy, err := ResolveRetention(Retention{Metadata: 30 * 24 * time.Hour}, Retention{Metadata: 7 * 24 * time.Hour})
 	if err != nil || policy.Metadata != 7*24*time.Hour || policy.Patch != 90*24*time.Hour || policy.Transcript != 7*24*time.Hour {
