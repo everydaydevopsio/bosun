@@ -185,7 +185,8 @@ func compatibleEnrichment(prior, next Manifest) bool {
 		return false
 	}
 	if !sameOrEnriched(prior.Model, next.Model) || !sameOrEnriched(prior.CoverageDigest, next.CoverageDigest) ||
-		!sameOrEnriched(prior.UsageDigest, next.UsageDigest) || !sameOrEnriched(prior.FindingsStatus, next.FindingsStatus) {
+		!sameOrEnriched(prior.UsageDigest, next.UsageDigest) || !sameOrEnriched(prior.FindingsStatus, next.FindingsStatus) ||
+		!sameOrEnrichedExamination(prior.ExaminationStatus, next.ExaminationStatus) {
 		return false
 	}
 	if prior.FailureStage != "" && prior.FailureStage != next.FailureStage {
@@ -195,6 +196,10 @@ func compatibleEnrichment(prior, next Manifest) bool {
 		return false
 	}
 	return true
+}
+
+func sameOrEnrichedExamination(before, after string) bool {
+	return before == after || before == "" && after != "" || before == Unknown && after != ""
 }
 
 func sameOrEnriched(before, after string) bool {

@@ -104,6 +104,25 @@ func TestManifestExaminationStatusValidationAndLegacyCompatibility(t *testing.T)
 	}
 }
 
+func TestExaminationEvidenceEnrichesUnknownWithoutContradiction(t *testing.T) {
+	s, err := OpenStore(filepath.Join(t.TempDir(), "evidence"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := example(time.Now().UTC().Truncate(time.Second))
+	if err := s.Write(m); err != nil {
+		t.Fatal(err)
+	}
+	m.ExaminationStatus = "partial"
+	if err := s.Write(m); err != nil {
+		t.Fatalf("legacy evidence could not be enriched: %v", err)
+	}
+	m.ExaminationStatus = "file-commands-observed"
+	if err := s.Write(m); err == nil {
+		t.Fatal("contradictory examination status accepted")
+	}
+}
+
 func TestRetentionOverrideAndExpiry(t *testing.T) {
 	policy, err := ResolveRetention(Retention{Metadata: 30 * 24 * time.Hour}, Retention{Metadata: 7 * 24 * time.Hour})
 	if err != nil || policy.Metadata != 7*24*time.Hour || policy.Patch != 90*24*time.Hour || policy.Transcript != 7*24*time.Hour {
