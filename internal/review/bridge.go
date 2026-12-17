@@ -115,6 +115,46 @@ func connectBridge(ctx context.Context) (*grpc.ClientConn, error) {
 		return dialer.DialContext(ctx, "tcp", target)
 	}))
 }
+
+// Preflight spends two budgets, not one. Health carries WaitForReady, so it
+// blocks until bridgectl is actually serving and legitimately takes most of the
+// startup on a loaded host; ListProviders is a question for a server already
+// answering, and wants only a normal call budget. They shared a single 10s
+// deadline until #117: a start slow enough to use the budget up left the lookup
+// with whatever milliseconds remained, and the review died as "list providers:
+// DeadlineExceeded" roughly 12s in -- naming the wrong call, blaming the
+// provider, and sending people to check credentials that were already good.
+// Resubmitting worked, because the next pod started faster.
+//
+// The readiness budget stays inside the Job's startup allowance
+// (startupAllowanceSeconds) together with the socket wait in connectBridge, so
+// a bridgectl that never starts still fails well before the Job deadline.
+var (
+	bridgeReadyTimeout = 60 * time.Second
+	bridgeCallTimeout  = 10 * time.Second
+)
+
+func bridgePreflight(ctx context.Context, client bridgev1.BridgeServiceClient, provider string) (string, error) {
+	readyCtx, cancelReady := context.WithTimeout(ctx, bridgeReadyTimeout)
+	defer cancelReady()
+	health, err := client.Health(readyCtx, &bridgev1.HealthRequest{}, grpc.WaitForReady(true))
+	if err != nil {
+		return "", fmt.Errorf("bridgectl did not become ready within %s: %w", bridgeReadyTimeout, err)
+	}
+	listCtx, cancelList := context.WithTimeout(ctx, bridgeCallTimeout)
+	defer cancelList()
+	providers, err := client.ListProviders(listCtx, &bridgev1.ListProvidersRequest{})
+	if err != nil {
+		return "", fmt.Errorf("list providers: %w", err)
+	}
+	for _, p := range providers.Providers {
+		if p.Provider == provider && p.Available {
+			return health.ServerInstanceId, nil
+		}
+	}
+	return "", fmt.Errorf("provider %q is missing or unavailable in bridgectl", provider)
+}
+
 func runBridge(ctx context.Context, workspace, provider, prompt string, max time.Duration) (string, error) {
 	if provider == "codex-bosun" {
 		if err := checkCodexCredentials(); err != nil {
@@ -129,26 +169,11 @@ func runBridge(ctx context.Context, workspace, provider, prompt string, max time
 	}
 	defer conn.Close()
 	client := bridgev1.NewBridgeServiceClient(conn)
-	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	health, err := client.Health(checkCtx, &bridgev1.HealthRequest{}, grpc.WaitForReady(true))
+	instance, err := bridgePreflight(ctx, client, provider)
 	if err != nil {
-		return "", fmt.Errorf("bridgectl readiness: %w", err)
+		return "", err
 	}
-	providers, err := client.ListProviders(checkCtx, &bridgev1.ListProvidersRequest{})
-	if err != nil {
-		return "", fmt.Errorf("list providers: %w", err)
-	}
-	found := false
-	for _, p := range providers.Providers {
-		if p.Provider == provider && p.Available {
-			found = true
-		}
-	}
-	if !found {
-		return "", fmt.Errorf("provider %q is missing or unavailable in bridgectl", provider)
-	}
-	ctx = context.WithValue(ctx, bridgeInstanceKey{}, health.ServerInstanceId)
+	ctx = context.WithValue(ctx, bridgeInstanceKey{}, instance)
 	return runSession(ctx, client, workspace, provider, prompt)
 }
 
