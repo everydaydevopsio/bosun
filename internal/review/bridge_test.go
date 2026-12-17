@@ -417,3 +417,61 @@ func TestUnreadyBridgeReportsReadinessNotProviderLookup(t *testing.T) {
 		t.Error("ListProviders ran against an unready server")
 	}
 }
+
+// bridgectl answers ListProviders by exec'ing every configured provider CLI to
+// test availability (observed: "/usr/local/bin/agy --version" during the call).
+// That is cold on every fresh reviewer pod and I/O-bound -- measured at 5.27s,
+// 3.08s and 0.88s on an idle pod, and past 10s on a loaded node, while the warm
+// call is 0.39s and no review ever gets one. A probe that is only validating
+// what StartSession would report anyway must not be what kills the review.
+type probeBridge struct {
+	pb.BridgeServiceClient
+	listErr   error
+	providers []*pb.ProviderInfo
+}
+
+func (b *probeBridge) Health(context.Context, *pb.HealthRequest, ...grpc.CallOption) (*pb.HealthResponse, error) {
+	return &pb.HealthResponse{ServerInstanceId: "instance"}, nil
+}
+
+func (b *probeBridge) ListProviders(context.Context, *pb.ListProvidersRequest, ...grpc.CallOption) (*pb.ListProvidersResponse, error) {
+	if b.listErr != nil {
+		return nil, b.listErr
+	}
+	return &pb.ListProvidersResponse{Providers: b.providers}, nil
+}
+
+func TestProviderProbeTimeoutDoesNotFailTheReview(t *testing.T) {
+	for _, err := range []error{
+		status.Error(codes.DeadlineExceeded, "context deadline exceeded"),
+		context.DeadlineExceeded,
+	} {
+		f := &probeBridge{listErr: err}
+		instance, got := bridgePreflight(context.Background(), f, "codex-bosun")
+		if got != nil {
+			t.Errorf("a slow probe failed the review: %v", got)
+		}
+		if instance != "instance" {
+			t.Errorf("server instance = %q, want %q", instance, "instance")
+		}
+	}
+}
+
+func TestProviderProbeFailureStillFails(t *testing.T) {
+	f := &probeBridge{listErr: status.Error(codes.Internal, "bridgectl exploded")}
+	if _, err := bridgePreflight(context.Background(), f, "codex-bosun"); err == nil {
+		t.Fatal("a real ListProviders error must still fail")
+	} else if !strings.Contains(err.Error(), "list providers") {
+		t.Errorf("unexpected error %q", err)
+	}
+}
+
+func TestKnownMissingProviderStillFails(t *testing.T) {
+	// The probe answered, so its verdict is trustworthy and still worth acting on.
+	f := &probeBridge{providers: []*pb.ProviderInfo{{Provider: "claude-bosun", Available: true}}}
+	if _, err := bridgePreflight(context.Background(), f, "codex-bosun"); err == nil {
+		t.Fatal("expected a missing-provider failure")
+	} else if !strings.Contains(err.Error(), "missing or unavailable") {
+		t.Errorf("unexpected error %q", err)
+	}
+}
