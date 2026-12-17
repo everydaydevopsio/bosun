@@ -13,6 +13,19 @@ the previous tag. Do not hand-edit released sections.
   publishing, and signed and notarized macOS CLI archives distributed through
   the `everydaydevopsio/homebrew-bosun` tap.
 
+## [0.4.4] - 2026-12-17
+
+### Highlights
+- Improved `bridgectl` timeout handling and added developer setup documentation.
+
+### Fixes
+- Gave `bridgectl` readiness checks and provider lookups independent deadlines, so the two operations no longer share a timeout budget. (#146)
+
+### Changes
+- Documented how to set up a development environment for `bridgectl`. (#126)
+
+**Full changelog:** [v0.4.3...v0.4.4](../../compare/v0.4.3...v0.4.4)
+
 ## [0.4.3] - 2026-11-29
 
 ### Highlights
