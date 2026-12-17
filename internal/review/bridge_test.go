@@ -337,3 +337,83 @@ func TestTrailingHeldFragmentSurvivesSessionExit(t *testing.T) {
 		t.Fatalf("held fragment dropped from the review: %q", out)
 	}
 }
+
+// Regression for #117. Health waits for bridgectl to start serving, so on a
+// loaded host it can consume most of the preflight budget by itself. Sharing a
+// single 10s deadline with ListProviders turned a slow-but-healthy start into
+// "list providers: DeadlineExceeded" about 12s into the provider stage, while
+// the very next identical submission succeeded. Each preflight call needs its
+// own budget, and a slow start has to stay distinguishable from a dead one.
+type slowStartBridge struct {
+	pb.BridgeServiceClient
+	healthDelay time.Duration
+	listed      bool
+	listBudget  time.Duration
+}
+
+func (b *slowStartBridge) Health(ctx context.Context, _ *pb.HealthRequest, _ ...grpc.CallOption) (*pb.HealthResponse, error) {
+	select {
+	case <-time.After(b.healthDelay):
+		return &pb.HealthResponse{ServerInstanceId: "instance"}, nil
+	case <-ctx.Done():
+		return nil, status.Error(codes.DeadlineExceeded, ctx.Err().Error())
+	}
+}
+
+func (b *slowStartBridge) ListProviders(ctx context.Context, _ *pb.ListProvidersRequest, _ ...grpc.CallOption) (*pb.ListProvidersResponse, error) {
+	b.listed = true
+	if deadline, ok := ctx.Deadline(); ok {
+		b.listBudget = time.Until(deadline)
+	}
+	// A real RPC on an exhausted context fails before it reaches the server.
+	if err := ctx.Err(); err != nil {
+		return nil, status.Error(codes.DeadlineExceeded, err.Error())
+	}
+	return &pb.ListProvidersResponse{Providers: []*pb.ProviderInfo{{Provider: "codex-bosun", Available: true}}}, nil
+}
+
+func shortBridgeTimeouts(t *testing.T, ready, call time.Duration) {
+	t.Helper()
+	previousReady, previousCall := bridgeReadyTimeout, bridgeCallTimeout
+	bridgeReadyTimeout, bridgeCallTimeout = ready, call
+	t.Cleanup(func() { bridgeReadyTimeout, bridgeCallTimeout = previousReady, previousCall })
+}
+
+func TestProviderLookupGetsItsOwnBudget(t *testing.T) {
+	// The readiness budget is deliberately the smaller of the two here, so a
+	// deadline inherited from the readiness wait is measurably different from a
+	// budget of the lookup's own. Production sizes them the other way round.
+	shortBridgeTimeouts(t, time.Second, time.Minute)
+	f := &slowStartBridge{healthDelay: 50 * time.Millisecond}
+	instance, err := bridgePreflight(context.Background(), f, "codex-bosun")
+	if err != nil {
+		t.Fatalf("slow but healthy startup failed preflight: %v", err)
+	}
+	if instance != "instance" {
+		t.Errorf("server instance = %q, want %q", instance, "instance")
+	}
+	if !f.listed {
+		t.Fatal("ListProviders was never reached")
+	}
+	if f.listBudget <= time.Second {
+		t.Errorf("ListProviders inherited the readiness deadline: budget %s, want more than %s", f.listBudget, time.Second)
+	}
+}
+
+func TestUnreadyBridgeReportsReadinessNotProviderLookup(t *testing.T) {
+	shortBridgeTimeouts(t, 50*time.Millisecond, time.Minute)
+	f := &slowStartBridge{healthDelay: time.Hour}
+	_, err := bridgePreflight(context.Background(), f, "codex-bosun")
+	if err == nil {
+		t.Fatal("expected a readiness failure")
+	}
+	if !strings.Contains(err.Error(), "did not become ready") {
+		t.Errorf("readiness failure not named in %q", err)
+	}
+	if strings.Contains(err.Error(), "list providers") {
+		t.Errorf("readiness failure misreported as a provider lookup: %q", err)
+	}
+	if f.listed {
+		t.Error("ListProviders ran against an unready server")
+	}
+}
