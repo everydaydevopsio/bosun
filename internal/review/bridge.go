@@ -116,22 +116,31 @@ func connectBridge(ctx context.Context) (*grpc.ClientConn, error) {
 	}))
 }
 
-// Preflight spends two budgets, not one. Health carries WaitForReady, so it
-// blocks until bridgectl is actually serving and legitimately takes most of the
-// startup on a loaded host; ListProviders is a question for a server already
-// answering, and wants only a normal call budget. They shared a single 10s
-// deadline until #117: a start slow enough to use the budget up left the lookup
-// with whatever milliseconds remained, and the review died as "list providers:
-// DeadlineExceeded" roughly 12s in -- naming the wrong call, blaming the
-// provider, and sending people to check credentials that were already good.
-// Resubmitting worked, because the next pod started faster.
+// Preflight spends two budgets, not one, and only one of them can fail the
+// review.
 //
-// The readiness budget stays inside the Job's startup allowance
-// (startupAllowanceSeconds) together with the socket wait in connectBridge, so
-// a bridgectl that never starts still fails well before the Job deadline.
+// Health carries WaitForReady, so it blocks until bridgectl is serving; it
+// returns in about 40ms once the socket is up. ListProviders is the expensive
+// one: bridgectl answers it by exec'ing every configured provider CLI to test
+// availability, which is cold on every fresh reviewer pod and I/O-bound.
+// Measured inside the reviewer image on an idle node: 5.27s, 3.08s and 0.88s
+// cold, against 0.39s warm -- and no review ever gets a warm one, because each
+// Job is a new pod. On a node under I/O contention the cold probe passes 10s.
+//
+// The two shared a single 10s deadline until #117. Separating them was correct
+// but did not fix the failure, because ListProviders was what consumed the
+// budget all along -- it simply burns whatever it is given, so the reviews kept
+// dying as "list providers: DeadlineExceeded" with the provider present and
+// healthy the whole time.
+//
+// So the probe no longer gets to kill the review. It is validation, and its
+// only verdict worth acting on is a definite one: if it answers and says the
+// provider is absent, that is real and we stop. If it times out, we know
+// nothing, and StartSession reports a genuinely missing provider with its own
+// error a moment later.
 var (
 	bridgeReadyTimeout = 60 * time.Second
-	bridgeCallTimeout  = 10 * time.Second
+	bridgeCallTimeout  = 30 * time.Second
 )
 
 func bridgePreflight(ctx context.Context, client bridgev1.BridgeServiceClient, provider string) (string, error) {
@@ -145,6 +154,10 @@ func bridgePreflight(ctx context.Context, client bridgev1.BridgeServiceClient, p
 	defer cancelList()
 	providers, err := client.ListProviders(listCtx, &bridgev1.ListProvidersRequest{})
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
+			progress.From(ctx).Emit("warning", "Provider check timed out; starting the session anyway")
+			return health.ServerInstanceId, nil
+		}
 		return "", fmt.Errorf("list providers: %w", err)
 	}
 	for _, p := range providers.Providers {
