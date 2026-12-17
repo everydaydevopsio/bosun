@@ -16,7 +16,7 @@ func providerExitError(provider string, exitCode int32, eventError, output strin
 	switch {
 	case strings.Contains(message, "oauth access token has been revoked"), strings.Contains(message, "token has been revoked"):
 		diagnosis = "AUTH_REVOKED: authentication failed: OAuth token revoked"
-	case strings.Contains(message, "failed to authenticate"), strings.Contains(message, "authentication failed"), strings.Contains(message, "invalid api key"), strings.Contains(message, "unauthorized"), strings.Contains(message, "api error: 401"), strings.Contains(message, "invalid_grant"), strings.Contains(message, "oauth token has expired"):
+	case strings.Contains(message, "stderr category: auth_error"), strings.Contains(message, "failed to authenticate"), strings.Contains(message, "authentication failed"), strings.Contains(message, "invalid api key"), strings.Contains(message, "unauthorized"), strings.Contains(message, "api error: 401"), strings.Contains(message, "invalid_grant"), strings.Contains(message, "oauth token has expired"):
 		diagnosis = "AUTH_REJECTED: authentication failed: provider rejected the credential"
 	case strings.Contains(message, "rate limit"), strings.Contains(message, "api error: 429"):
 		diagnosis = "RATE_LIMITED: provider rate limit reached; retry after the provider's limit resets"
