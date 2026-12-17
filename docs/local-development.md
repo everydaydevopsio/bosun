@@ -554,7 +554,10 @@ for interruption.
 
 A failed review names which part failed, because the responses differ: a setup
 or clone failure is usually yours to fix, a provider failure is usually worth
-retrying, and a reviewer that declined to review is neither. The reviewer Job
+retrying, and a reviewer that declined to review is neither. A provider that is
+still starting does not fail the review on the first short RPC deadline: Bosun
+retries `list providers` with backoff for the two-minute startup allowance and
+reports `provider_startup` if it never becomes ready. The reviewer Job
 exits with a code for the stage, so a pod's terminated `exitCode` still carries
 the classification after events and logs have expired:
 
@@ -565,6 +568,7 @@ the classification after events and logs have expired:
 | 12 | provider | The review provider failed | check the diagnostic code and follow its action |
 | 13 | review | The reviewer did not review the change | the agent declined; the reason it gave is in the message |
 | 14 | publish | The review completed but could not be published | the review succeeded; posting to GitHub did not |
+| 15 | provider_startup | The review provider did not become ready | the sidecar or session was still warming up; within the startup allowance Bosun retries, and past it a resubmit is appropriate |
 
 `bosun review` itself still exits 1 for any of these; the stage is in the
 message it prints and in `bosun review-status`, which reports the reason rather

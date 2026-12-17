@@ -15,31 +15,34 @@ import (
 type Stage string
 
 const (
-	StageSetup    Stage = "setup"    // configuration, workspace, credentials
-	StageClone    Stage = "clone"    // obtaining the repository
-	StageProvider Stage = "provider" // the AI session
-	StageReview   Stage = "review"   // the agent ran but did not review
-	StagePublish  Stage = "publish"  // the review exists but did not land
+	StageSetup           Stage = "setup"            // configuration, workspace, credentials
+	StageClone           Stage = "clone"            // obtaining the repository
+	StageProviderStartup Stage = "provider_startup" // the provider never became ready
+	StageProvider        Stage = "provider"         // the AI session
+	StageReview          Stage = "review"           // the agent ran but did not review
+	StagePublish         Stage = "publish"          // the review exists but did not land
 )
 
 // exitCodes carry the stage out through the process, so a pod's terminated
 // exitCode still says what happened after events and logs are gone.
 var exitCodes = map[Stage]int{
-	StageSetup:    10,
-	StageClone:    11,
-	StageProvider: 12,
-	StageReview:   13,
-	StagePublish:  14,
+	StageSetup:           10,
+	StageClone:           11,
+	StageProvider:        12,
+	StageReview:          13,
+	StagePublish:         14,
+	StageProviderStartup: 15,
 }
 
 // sentences turn a stage into something a user can act on. They name the actor,
 // because "failed" without an actor sends people to the wrong place.
 var sentences = map[Stage]string{
-	StageSetup:    "Bosun could not prepare the review",
-	StageClone:    "Bosun could not obtain the repository",
-	StageProvider: "The review provider failed",
-	StageReview:   "The reviewer did not review the change",
-	StagePublish:  "The review completed but could not be published",
+	StageSetup:           "Bosun could not prepare the review",
+	StageClone:           "Bosun could not obtain the repository",
+	StageProvider:        "The review provider failed",
+	StageReview:          "The reviewer did not review the change",
+	StagePublish:         "The review completed but could not be published",
+	StageProviderStartup: "The review provider did not become ready",
 }
 
 // Failure is an error that knows which stage produced it.

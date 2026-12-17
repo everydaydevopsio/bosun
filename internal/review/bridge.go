@@ -31,6 +31,36 @@ type snapshotPathPolicyError struct {
 // match and scripts/smoke-bridge-path.sh when the Dockerfile pin changes.
 const pathPolicyDenial = "not under any allowed path"
 
+// providerStartupAllowance matches startupAllowanceSeconds in internal/jobs:
+// the slack between the review timeout and the Job deadline. Pulling the image
+// and starting the provider happen before the review clock is meaningful, so a
+// provider that is still warming up must not be reported as a runtime failure.
+const (
+	providerStartupAllowance      = 2 * time.Minute
+	providerStartupProbe          = 10 * time.Second
+	providerStartupInitialBackoff = 500 * time.Millisecond
+	providerStartupMaxBackoff     = 5 * time.Second
+)
+
+// providerStartupError reports that bridgectl never offered the requested
+// provider within the startup allowance. It is a category of its own so a
+// caller can tell a slow cold start (retry) from an auth or runtime failure.
+type providerStartupError struct {
+	provider  string
+	allowance time.Duration
+	cause     error
+}
+
+func (e *providerStartupError) Error() string {
+	return fmt.Sprintf("provider %q did not become ready within %s: %v", e.provider, e.allowance, e.cause)
+}
+func (e *providerStartupError) Unwrap() error { return e.cause }
+
+func isProviderStartupError(err error) bool {
+	var startup *providerStartupError
+	return errors.As(err, &startup)
+}
+
 func (e *snapshotPathPolicyError) Error() string {
 	image := os.Getenv("BOSUN_WORKER_IMAGE")
 	if image == "" {
@@ -48,6 +78,9 @@ func isSnapshotPathPolicyError(err error) bool {
 func agentFailureStage(err error) Stage {
 	if isSnapshotPathPolicyError(err) {
 		return StageSetup
+	}
+	if isProviderStartupError(err) {
+		return StageProviderStartup
 	}
 	return StageProvider
 }
@@ -129,27 +162,74 @@ func runBridge(ctx context.Context, workspace, provider, prompt string, max time
 	}
 	defer conn.Close()
 	client := bridgev1.NewBridgeServiceClient(conn)
-	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
+	checkCtx, cancel := context.WithTimeout(ctx, providerStartupProbe)
 	health, err := client.Health(checkCtx, &bridgev1.HealthRequest{}, grpc.WaitForReady(true))
+	cancel()
 	if err != nil {
 		return "", fmt.Errorf("bridgectl readiness: %w", err)
 	}
-	providers, err := client.ListProviders(checkCtx, &bridgev1.ListProvidersRequest{})
-	if err != nil {
-		return "", fmt.Errorf("list providers: %w", err)
-	}
-	found := false
-	for _, p := range providers.Providers {
-		if p.Provider == provider && p.Available {
-			found = true
-		}
-	}
-	if !found {
-		return "", fmt.Errorf("provider %q is missing or unavailable in bridgectl", provider)
+	if err := waitForProvider(ctx, client, provider, providerStartupAllowance); err != nil {
+		return "", err
 	}
 	ctx = context.WithValue(ctx, bridgeInstanceKey{}, health.ServerInstanceId)
 	return runSession(ctx, client, workspace, provider, prompt)
+}
+
+// waitForProvider retries ListProviders until the provider reports available,
+// the startup allowance runs out, or the caller cancels. A cold sidecar can
+// take longer than one short RPC deadline to answer; retrying here avoids
+// turning that wait into a failed review.
+func waitForProvider(ctx context.Context, client bridgev1.BridgeServiceClient, provider string, allowance time.Duration) error {
+	deadline := time.Now().Add(allowance)
+	backoff := providerStartupInitialBackoff
+	var lastErr error
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			break
+		}
+		probe := providerStartupProbe
+		if remaining < probe {
+			probe = remaining
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, probe)
+		providers, err := client.ListProviders(probeCtx, &bridgev1.ListProvidersRequest{})
+		cancel()
+		if ctx.Err() != nil {
+			return fmt.Errorf("list providers: %w", ctx.Err())
+		}
+		if err == nil {
+			for _, p := range providers.Providers {
+				if p.Provider == provider && p.Available {
+					return nil
+				}
+			}
+			lastErr = fmt.Errorf("provider %q is missing or unavailable in bridgectl", provider)
+		} else {
+			lastErr = fmt.Errorf("list providers: %w", err)
+		}
+		wait := backoff
+		if remaining := time.Until(deadline); wait > remaining {
+			wait = remaining
+		}
+		if wait <= 0 {
+			break
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("list providers: %w", ctx.Err())
+		case <-timer.C:
+		}
+		if backoff *= 2; backoff > providerStartupMaxBackoff {
+			backoff = providerStartupMaxBackoff
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("provider did not report available")
+	}
+	return &providerStartupError{provider: provider, allowance: allowance, cause: lastErr}
 }
 
 type bridgeInstanceKey struct{}

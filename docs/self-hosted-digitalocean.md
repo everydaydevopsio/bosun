@@ -246,7 +246,7 @@ of model budget and node capacity, not of whether the controller survives.
 ## Operating it
 
 - **Logs**: `kubectl -n bosun logs deployment/bosun-bosun`. Failures name which
-  part failed — setup, clone, provider, review, or publish — and the reviewer
+  part failed — setup, clone, provider startup, provider, review, or publish — and the reviewer
   Job's exit code carries the same classification once logs expire. See the
   exit-code table in [local-development.md](local-development.md).
 - **Upgrades**: `helm upgrade` with a new `--version`. The single node means a
