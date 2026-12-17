@@ -13,6 +13,17 @@ the previous tag. Do not hand-edit released sections.
   publishing, and signed and notarized macOS CLI archives distributed through
   the `everydaydevopsio/homebrew-bosun` tap.
 
+## [0.4.5] - 2026-12-17
+
+### Highlights
+- Reviews are more resilient when a provider probe is slow.
+
+### Fixes
+- Prevented slow provider probes from causing reviews to fail. (#147)
+
+### Changes
+- **v0.4.5** is a focused reliability patch over **v0.4.4**.
+
 ## [0.4.4] - 2026-12-17
 
 ### Highlights
