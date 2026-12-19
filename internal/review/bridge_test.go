@@ -65,6 +65,7 @@ func TestProviderFailureDiagnostics(t *testing.T) {
 	}{
 		{"expired local Claude OAuth", "claude-bosun", "invalid_grant", "claude auth login", "invalid_grant", true},
 		{"rejected local Codex credential", "codex-bosun", "API Error: 401", "codex login", "API Error: 401", true},
+		{"hosted Codex adapter auth category", "codex-bosun", "Codex stream failed: TURN_FAILED; stderr category: AUTH_ERROR", "AUTH_REJECTED", "UNKNOWN_EXIT", false},
 		{"hosted authentication", "claude-bosun", "unauthorized", "cluster Secret", "claude auth login", false},
 		{"provider rate limit", "claude-bosun", "API Error: 429", "RATE_LIMITED", "API Error: 429", false},
 	} {
